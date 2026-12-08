@@ -20,7 +20,7 @@ The self-healing work plan (last night's hand-diagnosis; referenced throughout
 this document as "NEXTTODO P0/P1/P2") is merged into **Appendix A** at the end
 of this file — the standalone `NEXTTODO.md` has been retired and this document
 is now canonical. This file is the *evidence + tracking* layer over that plan.
-Authoritative fleet contract: [`docs/AGENT-OPERATIONS.md`](./docs/AGENT-OPERATIONS.md).
+Authoritative fleet contract: [`docs/AGENT-OPERATIONS.md`](./AGENT-OPERATIONS.md).
 
 ---
 

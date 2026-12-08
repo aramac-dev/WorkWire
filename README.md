@@ -10,7 +10,7 @@ The historical file desk was the capability WorkWire grew from. It remains
 useful, but it is not the product identity.
 
 For the investor-facing, evidence-grounded product and technology profile, see
-[workwire.md](./workwire.md).
+[docs/workwire.md](./docs/workwire.md).
 
 The repository root is the development portal. WorkWire mirrors ordinary files and source changes while reserving local control/build trees such as `.workwire/`, `.git/`, `link/`, `dist/`, `runtime/`, and `node_modules/`. The desktop desk shows only the portal environment (`Portal/` inside the root); the rest of the root is backend-only and never appears in the frontend.
 

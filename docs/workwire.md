@@ -277,13 +277,13 @@ The following remain physical-validation work, not completed claims:
 
 ## Release and diligence references
 
-- [Authoritative final release and two-machine proof](handoff/next-stage/results/fleet-final.md)
-- [File desk architecture, security, and operating limits](docs/WW.md)
-- [Continuity/vault technical contract](docs/CONTINUITY.md)
-- [Sync, imaging, and salvage specifications](docs/POWERHOUSE.md)
-- [Archon command specification](docs/COMMANDER.md)
-- [Recovery architecture and operational safety model](docs/RECOVERY.md)
-- [Performance-gate methodology](docs/PERFORMANCE-GATE.md)
+- [Authoritative final release and two-machine proof](../handoff/next-stage/results/fleet-final.md)
+- [File desk architecture, security, and operating limits](./WW.md)
+- [Continuity/vault technical contract](./CONTINUITY.md)
+- [Sync, imaging, and salvage specifications](./POWERHOUSE.md)
+- [Archon command specification](./COMMANDER.md)
+- [Recovery architecture and operational safety model](./RECOVERY.md)
+- [Performance-gate methodology](./PERFORMANCE-GATE.md)
 
 Investor diligence can reproduce these claims from the repository's test suite,
 benchmark scripts, release artifacts, and linked physical-gate records. Hardware

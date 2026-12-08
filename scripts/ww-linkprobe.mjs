@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ww-linkprobe.mjs — classify and journal why the HINOKI<->peer WW link is (or
-// is not) up, the instant it happens. See linkfail.md for the why.
+// is not) up, the instant it happens. See docs/linkfail.md for the why.
 //
 // The desktop app and the mirror both collapse every distinct failure
 // (stale token, version drift, node_modules crash, peer asleep, peer moved)
@@ -12,7 +12,7 @@
 //
 // Non-invasive by design: it reads the same config and talks the same protocol
 // as `ww serve`, but never mutates fleet state. In-runtime instrumentation of
-// the live swallow sites is a separate, approval-gated step (linkfail.md §5).
+// the live swallow sites is a separate, approval-gated step (docs/linkfail.md §5).
 //
 //   node scripts/ww-linkprobe.mjs            probe now, append, print verdict
 //   node scripts/ww-linkprobe.mjs --summary  last-known-good + cause histogram

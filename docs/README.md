@@ -20,7 +20,7 @@ the authority order below decides.
 | Document | Purpose |
 | --- | --- |
 | [../README.md](../README.md) | Repository entry point: install, run, verify. |
-| [../workwire.md](../workwire.md) | Canonical product & technology profile (investor-facing) with measured evidence. |
+| [workwire.md](./workwire.md) | Canonical product & technology profile (investor-facing) with measured evidence. |
 | [AGENT-OPERATIONS.md](./AGENT-OPERATIONS.md) | **Authoritative** autonomous fleet runbook: `DISCOVER → BUILD → CONVERGE → PROVE → RELEASE → COMMIT → POWER_OFF`. |
 
 ## Capability specifications
@@ -43,7 +43,7 @@ the authority order below decides.
 
 ## Live operational log
 
-[`linkfail.md`](../linkfail.md) is the canonical living document for the
+[`linkfail.md`](./linkfail.md) is the canonical living document for the
 recurring HINOKI ↔ Sakura link failure: both planes' architecture, why every
 root cause collapses into one silent UI message, the classifier/probe design,
 ranked fixes, an occurrence ledger, and the merged self-healing work plan
@@ -51,7 +51,7 @@ ranked fixes, an occurrence ledger, and the merged self-healing work plan
 
 | Document | Purpose |
 | --- | --- |
-| [../linkfail.md](../linkfail.md) | Canonical link-failure investigation, live occurrence ledger, and self-healing work plan. |
+| [linkfail.md](./linkfail.md) | Canonical link-failure investigation, live occurrence ledger, and self-healing work plan. |
 
 ## Historical handoffs & evidence (reference only)
 

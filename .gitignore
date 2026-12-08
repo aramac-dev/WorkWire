@@ -17,3 +17,6 @@ artifacts/
 # source inputs. Runtime and release builders enforce the same exclusion.
 * (WW conflict *)*
 WW conflict *
+
+# Packed Sakura link bundle (regenerated from recovery/sakura-link/wwra)
+recovery/sakura-link/wwra.tgz
