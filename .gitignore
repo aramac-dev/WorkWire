@@ -20,3 +20,12 @@ WW conflict *
 
 # Packed Sakura link bundle (regenerated from recovery/sakura-link/wwra)
 recovery/sakura-link/wwra.tgz
+
+# Private local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
