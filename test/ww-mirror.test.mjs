@@ -453,3 +453,87 @@ test("ww mirror keeps the permanent update channel alive across app-version mism
     }
   });
 });
+
+test("ww mirror skips a file that vanishes mid-copy without failing the cycle or relinking", async () => {
+  await withTempDir(async (baseDir) => {
+    const localRoot = path.join(baseDir, "local");
+    await fs.mkdir(path.join(localRoot, "requests"), { recursive: true });
+    await fs.writeFile(path.join(localRoot, "keep.txt"), "keep\n");
+    await fs.writeFile(path.join(localRoot, "requests", "a1b2c3d4e5f6.json"), "{}\n");
+    const uploadedPaths = [];
+    const logs = [];
+    let connects = 0;
+    const remoteRoot = "C:\\Users\\Sakura\\WorkWire";
+    const mirror = createWwMirror({
+      rootPath: localRoot,
+      statePath: path.join(baseDir, "state", "mirror.json"),
+      peer: { host: "sakura", machineId: "b-machine", token: "mirror-token" },
+      machineId: "a-machine",
+      expectedRemoteRootPath: remoteRoot,
+      intervalMs: 60_000,
+      log: (line) => logs.push(line),
+      clientFactory() {
+        return {
+          async connectForUpdate() {
+            connects += 1;
+            return { machineId: "b-machine", rootPath: remoteRoot };
+          },
+          async listDirectory() { return { items: [] }; },
+          async stat() { return null; },
+          async createDirectory() {},
+          async uploadFileStream(targetPath, readable) {
+            if (targetPath.endsWith(".json")) {
+              // The app deleted its request file between the scan and the copy.
+              readable.destroy();
+              throw Object.assign(new Error("ENOENT: no such file or directory, open 'a1b2c3d4e5f6.json'"), { code: "ENOENT" });
+            }
+            uploadedPaths.push(targetPath);
+            for await (const _chunk of readable) {}
+          },
+        };
+      },
+    });
+    try {
+      await mirror.syncNow();
+      assert.equal(mirror.getStatus().error, "");
+      assert.equal(mirror.getStatus().completedCycles, 1);
+      assert.deepEqual(uploadedPaths, [`${remoteRoot}\\keep.txt`]);
+      assert.ok(logs.some((line) => /skipped 1 path that vanished mid-copy/u.test(line)));
+      assert.equal(logs.filter((line) => /mirror linked/u.test(line)).length, 1);
+      assert.equal(connects, 1);
+    } finally {
+      await mirror.stop();
+    }
+  });
+});
+
+test("ww mirror announces a link once while a cycle keeps failing the same way", async () => {
+  await withTempDir(async (baseDir) => {
+    const localRoot = path.join(baseDir, "local");
+    await fs.mkdir(localRoot, { recursive: true });
+    const logs = [];
+    const remoteRoot = "/home/hinoki/WorkWire";
+    const mirror = createWwMirror({
+      rootPath: localRoot,
+      statePath: path.join(baseDir, "state", "mirror.json"),
+      peer: { host: "hinoki", machineId: "b-machine", token: "mirror-token" },
+      machineId: "a-machine",
+      expectedRemoteRootPath: remoteRoot,
+      intervalMs: 60_000,
+      log: (line) => logs.push(line),
+      clientFactory() {
+        return {
+          async connectForUpdate() { return { machineId: "b-machine", rootPath: remoteRoot }; },
+          async listDirectory() { throw new Error("Invalid package /home/hinoki/WorkWire/x/app.asar"); },
+        };
+      },
+    });
+    try {
+      for (let cycle = 0; cycle < 4; cycle += 1) await mirror.syncNow();
+      assert.equal(logs.filter((line) => /mirror linked/u.test(line)).length, 1);
+      assert.equal(logs.filter((line) => /Invalid package/u.test(line)).length, 1);
+    } finally {
+      await mirror.stop();
+    }
+  });
+});

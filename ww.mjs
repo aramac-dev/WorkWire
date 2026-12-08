@@ -40,6 +40,7 @@ import {
   createWwTerminalFormatter,
   sanitiseWwTerminalText,
 } from "./lib/ww-terminal.mjs";
+import { createLogFolder, createRotatingLogFile } from "./lib/ww-log-fold.mjs";
 import {
   normalizeTransferRate,
   WW_MEBIBYTE,
@@ -217,11 +218,15 @@ function formatPeerArgument(host = "", port = buildDefaultWwConfig().peer.port) 
   return `${authority}:${normalizePort(port)}`;
 }
 
+// ww.log rolls over to ww.log.1 at 8 MiB; Sakura's had grown past 66 MB of
+// one repeated line.
+const wwLogFile = createRotatingLogFile({ filePath: WW_LOG_PATH });
+
 function appendWwLogLine(message = "") {
   const line = `[${new Date().toISOString()}] ${String(message || "")}\n`;
   try {
     fs.mkdirSync(path.dirname(WW_LOG_PATH), { recursive: true });
-    fs.appendFileSync(WW_LOG_PATH, line, "utf8");
+    wwLogFile.append(line);
   } catch {}
 }
 
@@ -241,8 +246,26 @@ function getWwTerminalFormatter(output, terminalTitle = "SERVICE") {
   return formatter;
 }
 
+// Every service line goes through the machine's smart counter: a line that
+// keeps recurring prints its first three times a minute, then one
+// "↻ ×N more" summary per widening window, in the terminal, the service
+// console pipe and ww.log alike. Distinct facts never merge (see
+// lib/ww-log-fold.mjs).
+let wwLogFolder = null;
+
+function getWwLogFolder() {
+  wwLogFolder ||= createLogFolder({
+    emit: (text, meta) => writeWwLogNow(meta.output, text, meta),
+    autoFlushMs: 15_000,
+  });
+  return wwLogFolder;
+}
+
 function writeWwLog(output, message = "", { terminalTitle = "" } = {}) {
-  const line = sanitiseWwTerminalText(message || "");
+  getWwLogFolder().push(sanitiseWwTerminalText(message || ""), { output, terminalTitle });
+}
+
+function writeWwLogNow(output, line = "", { terminalTitle = "" } = {}) {
   let rendered = line;
   let formatter = null;
   if (terminalTitle) {
@@ -803,7 +826,11 @@ export async function runServeCommand({
       };
     },
     onPeer: (peer = {}) => {
-      peerUpdatePromise = peerUpdatePromise.then(async () => {
+      // Serialize updates, but never let one failure poison the chain: a
+      // rejected tail made every later beacon re-report that same old error
+      // forever (Sakura logged one EPERM thousands of times an hour) and
+      // stopped all further peer refreshes.
+      const update = peerUpdatePromise.then(async () => {
         const peerMachineId = String(peer.machineId || "").trim();
         if (
           !peerMachineId
@@ -811,6 +838,17 @@ export async function runServeCommand({
           || peer.updateCompatibility?.ok !== true
           || !peer.trustId
           || peer.trustId !== serviceTrustId
+        ) {
+          return;
+        }
+        // Beacons repeat every few seconds; a peer already on record needs no
+        // config lock, read, or write at all.
+        const known = config.peer || {};
+        if (
+          String(known.machineId || "").trim() === peerMachineId
+          && String(known.host || "") === String(peer.host || known.host || "")
+          && normalizePort(known.port, known.port) === normalizePort(peer.port, known.port)
+          && String(known.label || "") === String(peer.label || known.label || peer.host)
         ) {
           return;
         }
@@ -842,7 +880,8 @@ export async function runServeCommand({
           serviceLog(`WorkWire refreshed peer route for ${refreshedPeer.label} at ${refreshedPeer.host}:${refreshedPeer.port}`);
         }
       });
-      return peerUpdatePromise;
+      peerUpdatePromise = update.catch(() => {});
+      return update;
     },
     log: serviceLog,
   });
@@ -882,6 +921,7 @@ export async function runServeCommand({
       terminalFormatter?.stopAnimation();
       releaseActivator?.stop();
       await peerUpdatePromise.catch(() => {});
+      wwLogFolder?.close();
       await mirror?.stop().catch(() => {});
       await beaconController?.stop().catch(() => {});
       recoveryCompanionWatchdog?.stop?.();

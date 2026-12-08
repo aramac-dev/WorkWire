@@ -16,7 +16,10 @@ const state = {
 };
 let spinnerIndex = 0;
 let spinnerTimer = null;
-let lastLine = null;
+// One live row per recurring line (the host's smart counter key): a repeat
+// updates its count and moves to the bottom, even with other lines between.
+const rowsByKey = new Map();
+const HEAT_STEPS = Object.freeze([3, 10, 100]);
 
 const $ = (id) => document.getElementById(id);
 
@@ -136,22 +139,42 @@ function appendLine(line) {
   trackStandby(line);
   const list = $("log-rows");
   const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
-  if (lastLine && lastLine.text === line.text && lastLine.tone === line.tone && lastLine.node.isConnected) {
-    lastLine.count += 1;
-    lastLine.repeat.textContent = ` ×${lastLine.count}`;
-    lastLine.meta.textContent = formatClock(line.at);
-  } else {
-    const row = element("li", `row tone-${ICONS[line.tone] ? line.tone : "info"}`);
-    row.append(element("span", "row-icon", ICONS[line.tone] || ICONS.info));
-    const text = element("span", "row-text", line.text);
-    text.title = line.text;
+  const key = line.key || `${line.tone}\u0000${line.text}`;
+  let entry = rowsByKey.get(key);
+  if (!entry || !entry.node.isConnected) {
+    const node = element("li", "row");
+    const icon = element("span", "row-icon");
+    const text = element("span", "row-text");
+    const label = element("span", "row-message");
     const repeat = element("span", "repeat", "");
-    text.append(repeat);
-    const meta = element("span", "row-meta", formatClock(line.at));
-    row.append(text, meta);
-    list.append(row);
-    while (list.children.length > MAX_ROWS) list.firstElementChild.remove();
-    lastLine = { text: line.text, tone: line.tone, count: 1, node: row, repeat, meta };
+    text.append(label, repeat);
+    const meta = element("span", "row-meta");
+    node.append(icon, text, meta);
+    node.dataset.key = key;
+    entry = { node, icon, text, label, repeat, meta, count: 0, firstAt: line.firstAt || line.at };
+    rowsByKey.set(key, entry);
+  }
+  // The host sends the authoritative running total; an older host sends
+  // plain lines, which count one each.
+  entry.count = Number(line.count) > 0 ? Number(line.count) : entry.count + 1;
+  entry.firstAt = line.firstAt || entry.firstAt || line.at;
+  const tone = ICONS[line.tone] ? line.tone : "info";
+  const heat = HEAT_STEPS.filter((step) => entry.count >= step).length;
+  entry.node.className = `row tone-${tone} heat-${heat}`;
+  entry.icon.textContent = ICONS[tone];
+  entry.label.textContent = line.text;
+  entry.repeat.textContent = entry.count > 1
+    ? ` ×${entry.count}${line.at - entry.firstAt >= 1000 ? ` · ${formatElapsed(line.at - entry.firstAt)}` : ""}`
+    : "";
+  entry.text.title = entry.count > 1
+    ? `${line.text}\nSeen ${entry.count} times since ${formatClock(entry.firstAt)}, last at ${formatClock(line.at)}.`
+    : line.text;
+  entry.meta.textContent = formatClock(line.at);
+  list.append(entry.node);
+  while (list.children.length > MAX_ROWS) {
+    const oldest = list.firstElementChild;
+    rowsByKey.delete(oldest.dataset.key);
+    oldest.remove();
   }
   if (pinned) list.scrollTop = list.scrollHeight;
 }

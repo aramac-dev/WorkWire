@@ -17,8 +17,9 @@ archived historical evidence and must not be used as current configuration.
 - File service: scheduled task `WorkWire Serve`, TCP 4851. The task runs
   `WorkWire.exe service-console`, which hosts `ww serve` without a console
   window and keeps a narrow service console hidden in the tray under its own
-  amber comet icon (click the tray icon to show it; closing it returns it to
-  the tray and never stops the service).
+  neon comet icon (click the tray icon to show it; closing it returns it to
+  the tray and never stops the service). Its log folds recurring lines into
+  one counted row (see "Smart counter for logs" in `docs/WW.md`).
 - Desk: when HINOKI links, Sakura's desk starts or stays hidden in the tray
   and attaches to the service on 4851; it never pops onto the screen. Open it
   from its tray icon or the service console's "Open WorkWire".

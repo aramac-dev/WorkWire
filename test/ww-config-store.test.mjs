@@ -12,6 +12,7 @@ import {
   normalizeWwConfig,
   parsePeerSpec,
   rememberPeer,
+  renameWithWindowsRetry,
   ensureWwPortalRoot,
   resolveWwConfigPath,
   resolveWwHomeDir,
@@ -417,4 +418,57 @@ test("ww config transactions serialize concurrent writers without losing changes
   } finally {
     await fs.rm(tempHome, { recursive: true, force: true });
   }
+});
+
+test("ww config updates that change nothing never rewrite the file", async () => {
+  const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "ww-config-noop-"));
+  const defaults = buildDefaultWwConfig({ homeDir: tempHome, hostName: "noop-box" });
+  const configPath = path.join(tempHome, ".config", "workwire", "ww-config.json");
+  try {
+    await saveWwConfig(defaults, { configPath, defaults });
+    const before = await fs.stat(configPath);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    for (let beacon = 0; beacon < 5; beacon += 1) {
+      await updateWwConfig((current) => current, { configPath, defaults });
+    }
+    const after = await fs.stat(configPath);
+    assert.equal(after.mtimeMs, before.mtimeMs);
+    assert.equal(after.ino, before.ino, "an identical config must not be replaced");
+    const changed = await updateWwConfig((current) => {
+      current.ui.showHidden = !current.ui.showHidden;
+      return current;
+    }, { configPath, defaults });
+    assert.equal((await loadWwConfig({ configPath, defaults })).ui.showHidden, changed.ui.showHidden);
+  } finally {
+    await fs.rm(tempHome, { recursive: true, force: true });
+  }
+});
+
+test("ww config rename retries a briefly locked Windows file and gives up on real errors", async () => {
+  const waits = [];
+  let attempts = 0;
+  await renameWithWindowsRetry("a", "b", {
+    rename: async () => {
+      attempts += 1;
+      if (attempts < 3) throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+    },
+    wait: async (ms) => { waits.push(ms); },
+  });
+  assert.equal(attempts, 3);
+  assert.deepEqual(waits, [15, 30]);
+
+  let held = 0;
+  await assert.rejects(renameWithWindowsRetry("a", "b", {
+    rename: async () => { held += 1; throw Object.assign(new Error("locked"), { code: "EBUSY" }); },
+    delaysMs: [1, 1],
+    wait: async () => {},
+  }), /locked/u);
+  assert.equal(held, 3);
+
+  let missing = 0;
+  await assert.rejects(renameWithWindowsRetry("a", "b", {
+    rename: async () => { missing += 1; throw Object.assign(new Error("gone"), { code: "ENOENT" }); },
+    wait: async () => {},
+  }), /gone/u);
+  assert.equal(missing, 1);
 });

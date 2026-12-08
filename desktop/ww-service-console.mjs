@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, Tray } from "electron";
 import { classifyWwServiceLine, createWwServiceSupervisor } from "../lib/ww-service-supervisor.mjs";
+import { collapseLogLines, createLogRowFolder } from "../lib/ww-log-fold.mjs";
 import { loadWwConfig } from "../lib/ww-config-store.mjs";
 import { wwServiceConsoleIconCandidates, wwServiceConsoleWantsPanel } from "./ww-service-console-policy.mjs";
 
@@ -76,7 +77,10 @@ export async function runWwServiceConsole({ flags = {}, argv = [] } = {}) {
   let quitting = false;
   let panel = null;
   let tray = null;
-  let lines = [];
+  // The service's own smart counter already thins storms in the pipe; the
+  // row folder keeps one row per recurring line so the panel's history is
+  // 300 distinct events, not 300 copies of one.
+  const logRows = createLogRowFolder({ maxRows: MAX_LINES });
   let lineSeq = 0;
   let service = null;
   let peer = null;
@@ -88,7 +92,7 @@ export async function runWwServiceConsole({ flags = {}, argv = [] } = {}) {
     service,
     peer,
     configuredPort,
-    lines,
+    lines: logRows.rows(),
   });
   const publish = (payload) => {
     if (panel && !panel.isDestroyed()) panel.webContents.send(WW_SERVICE_CONSOLE_CHANNELS.update, payload);
@@ -107,8 +111,13 @@ export async function runWwServiceConsole({ flags = {}, argv = [] } = {}) {
     onLine: ({ stream, text, at }) => {
       const classified = classifyWwServiceLine(text);
       if (!classified.text) return;
-      const line = { id: ++lineSeq, at, stream, tone: stream === "stderr" && classified.tone === "info" ? "warn" : classified.tone, text: classified.text };
-      lines = [...lines.slice(-(MAX_LINES - 1)), line];
+      const line = logRows.add({
+        id: ++lineSeq,
+        at,
+        stream,
+        tone: stream === "stderr" && classified.tone === "info" ? "warn" : classified.tone,
+        text: collapseLogLines(classified.text),
+      });
       publish({ line });
     },
     onState: (snapshot) => {

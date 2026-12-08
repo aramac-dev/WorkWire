@@ -65,13 +65,35 @@ On Windows the `WorkWire Serve` task hosts the service through
 `WorkWire.exe service-console` instead of an elevated cmd.exe window. The
 service console is a narrow tray panel in the ARAMAC shell language: the same
 ✓/→/▲/✖ line grammar, the six-dot braille spinner, the identity, release,
-transfer governor and peer of the running service, and its recent log with
-repeated lines collapsed. It has its own amber comet icon
-(`desktop/assets/workwire-service/`), distinct from the desk's, and starts
+transfer governor and peer of the running service, and its recent log. It
+has its own neon comet icon (`desktop/assets/workwire-service/`), distinct
+from the desk's, and starts
 hidden in the tray: only a tray click or `WorkWire.exe service-console --show`
 opens the panel (`--hide` closes it), so task relaunches and restarts never
 put a window on the desktop. It is never always-on-top and closing it
-returns it to the tray.
+returns it to the tray. Both tray icons load a real multi-size ICO on
+Windows (16–256 px frames), so the desk's and the console's match Mirage's in
+size.
+
+### Smart counter for logs
+
+Every `ww serve` line, the desk's ww.log lines and the service console go
+through `lib/ww-log-fold.mjs`, a byte-identical copy of the machine's
+standard (`~/.agents/skills/machine-reuse/scripts/log-fold.mjs`, spec in its
+`references/log-fold.md`):
+
+- A line's key drops what changes between repeats of one event: timestamps,
+  UUIDs, hashes and runs of six or more hex digits. Ports, addresses and
+  short numbers stay, so distinct facts never merge.
+- Streams (terminal, the console's pipe, ww.log): a key prints three times a
+  minute, then is counted silently; when the window closes one line reports
+  `… ↻ ×N more in 1m · ×M since 3m ago`, and a key still storming gets a window
+  twice as long (up to 15 min) with no further burst.
+- The service console keeps one row per key: a repeat updates that row's
+  `×N · elapsed` counter and moves it to the bottom even with other lines in
+  between; the counter warms at ×3, ×10 and ×100. The tooltip gives first and
+  last seen.
+- ww.log rolls over to ww.log.1 at 8 MiB.
 
 A desk started by the other PC's link handoff (`--skip-peer-launch`, including
 its release relaunches) runs in the tray and attaches to the hosted service;

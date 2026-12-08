@@ -156,3 +156,12 @@ test("desk window reveal is gated on local intent and peer link requests never r
   const createWindowSource = main.slice(main.indexOf("function createWindow("), main.indexOf("function hideMainWindowToTray("));
   assert.match(createWindowSource, /if \(!reveal\) \{[^}]*return;\s*\}/u);
 });
+
+test("ww serve beacon updates cannot poison later updates with one old failure", async () => {
+  const source = await fs.readFile(new URL("../ww.mjs", import.meta.url), "utf8");
+  // A rejected tail made every later beacon re-report the same EPERM forever.
+  assert.doesNotMatch(source, /peerUpdatePromise = peerUpdatePromise\.then\(/u);
+  assert.match(source, /peerUpdatePromise = update\.catch\(\(\) => \{\}\);\n\s+return update;/u);
+  // A peer already on record must not take the config lock on every beacon.
+  assert.match(source, /a peer already on record needs no\n\s+\/\/ config lock/u);
+});

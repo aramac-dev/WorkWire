@@ -224,15 +224,29 @@ test("service console panel renders identity, collapses repeats, and reports sta
   assert.match(serviceText, /Machine: Sakura · port 4851/);
   assert.match(serviceText, /Transfers: governed · 24 MiB\/s/);
   assert.match(serviceText, /Peer: HINOKI · 192\.168\.8\.104:4851/);
-  const logRows = document.querySelectorAll("#log-rows .row");
+  let logRows = document.querySelectorAll("#log-rows .row");
   assert.equal(logRows.length, 2);
   assert.match(logRows[1].textContent, /×2/);
+  // The smart counter folds a recurring line even with other lines in
+  // between, moves its row to the bottom, keeps the host's running total and
+  // heats up the counter.
+  const eperm = "WorkWire beacon peer handler failed: EPERM: operation not permitted, rename";
+  push({ line: { id: 4, key: "eperm", at: Date.now() - 60_000, firstAt: Date.now() - 60_000, count: 1, tone: "warn", text: eperm } });
+  push({ line: { id: 5, at: Date.now(), tone: "info", text: "WorkWire mirror linked with 192.168.8.104:4851" } });
+  push({ line: { id: 6, key: "eperm", at: Date.now(), firstAt: Date.now() - 60_000, count: 12, tone: "warn", text: eperm } });
+  logRows = document.querySelectorAll("#log-rows .row");
+  assert.equal(logRows.length, 4);
+  assert.match(logRows[3].textContent, /EPERM/);
+  assert.match(logRows[3].querySelector(".repeat").textContent, /^ ×12 · 1m 0[01]s$/u);
+  assert.match(logRows[3].className, /heat-2/);
+  assert.match(logRows[3].querySelector(".row-text").title, /Seen 12 times since/u);
+  push({ line: { id: 7, at: Date.now(), tone: "ok", text: "WorkWire service ready for Sakura" } });
   assert.equal(document.getElementById("live-text").textContent, "Sakura standing by");
   assert.match(document.getElementById("live-meta").textContent, /· 1m 0[45]s/);
 
-  push({ line: { id: 4, at: Date.now(), tone: "warn", text: "WorkWire service port 4851 is held by this machine's own WorkWire service; standing by to take it over when it is released." } });
+  push({ line: { id: 8, at: Date.now(), tone: "warn", text: "WorkWire service port 4851 is held by this machine's own WorkWire service; standing by to take it over when it is released." } });
   assert.equal(document.getElementById("live-text").textContent, "Waiting for port 4851");
-  push({ line: { id: 5, at: Date.now(), tone: "ok", text: "WorkWire took over service port 4851 after the local WorkWire service released it." } });
+  push({ line: { id: 9, at: Date.now(), tone: "ok", text: "WorkWire took over service port 4851 after the local WorkWire service released it." } });
   assert.equal(document.getElementById("live-text").textContent, "Sakura standing by");
   push({ supervisor: { state: "stopped", pid: 0, startedAt: 0, restarts: 0, restartAt: 0, lastExit: { code: 1 } } });
   assert.equal(document.getElementById("live-text").textContent, "File service stopped");
@@ -256,20 +270,25 @@ test("service console uses its own multi-size icon, never the WorkWire desk icon
   ]);
   assert.ok(!ico.equals(deskIco) && !png.equals(deskPng));
   assert.doesNotMatch(host, /assets["\\/, ]+workwire["\\/, ]+icon/u);
-  // A real ICO directory (not a renamed PNG) carrying every tray/taskbar frame
-  // Windows asks for at 100–200 % scale, each 32-bit with alpha.
-  assert.equal(ico.readUInt16LE(0), 0);
-  assert.equal(ico.readUInt16LE(2), 1);
-  const frames = [];
-  for (let index = 0; index < ico.readUInt16LE(4); index += 1) {
-    const entry = 6 + index * 16;
-    const size = ico[entry] || 256;
-    assert.equal(ico[entry + 1] || 256, size);
-    assert.equal(ico.readUInt16LE(entry + 6), 32);
-    assert.ok(ico.readUInt32LE(entry + 12) + ico.readUInt32LE(entry + 8) <= ico.length);
-    frames.push(size);
+  // Both trays use a real ICO directory (not a renamed PNG) carrying every
+  // tray/taskbar frame Windows asks for at 100–200 % scale, 32-bit with alpha.
+  for (const [name, file] of [["service", ico], ["desk", deskIco]]) {
+    assert.equal(file.readUInt16LE(0), 0, name);
+    assert.equal(file.readUInt16LE(2), 1, name);
+    const frames = [];
+    for (let index = 0; index < file.readUInt16LE(4); index += 1) {
+      const entry = 6 + index * 16;
+      const size = file[entry] || 256;
+      assert.equal(file[entry + 1] || 256, size);
+      assert.equal(file.readUInt16LE(entry + 6), 32);
+      assert.ok(file.readUInt32LE(entry + 12) + file.readUInt32LE(entry + 8) <= file.length);
+      frames.push(size);
+    }
+    for (const size of [16, 20, 24, 32, 40, 48, 256]) assert.ok(frames.includes(size), `${name} ICO frame ${size} missing`);
   }
-  for (const size of [16, 20, 24, 32, 40, 48, 256]) assert.ok(frames.includes(size), `ICO frame ${size} missing`);
+  const deskMain = await fs.readFile(new URL("../desktop/ww-main.mjs", import.meta.url), "utf8");
+  assert.match(deskMain, /new Tray\(process\.platform === "win32" \? icon\.image : icon\.image\.resize/u);
+  assert.match(deskMain, /process\.platform === "win32"\n\s+\? \[path\.join\("desktop", "assets", "workwire", "icon\.ico"\)/u);
   assert.equal(png.subarray(1, 4).toString("latin1"), "PNG");
   assert.equal(png.readUInt32BE(16), 512);
   assert.equal(png.readUInt32BE(20), 512);

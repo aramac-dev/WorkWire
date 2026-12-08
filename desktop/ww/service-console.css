@@ -104,6 +104,10 @@ body {
 
 .row-icon { text-align: center; }
 .row-text { overflow: hidden; text-overflow: ellipsis; }
+/* A log row keeps its ×N counter visible and truncates the message instead. */
+.rows-log .row-text { display: flex; min-width: 0; }
+.row-message { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rows-log .repeat { flex: none; padding-left: 4px; }
 .row-meta { color: var(--muted); }
 .row-label { color: var(--text); }
 .row-value { color: var(--highlight); }
@@ -139,3 +143,7 @@ body {
 .rows-log::-webkit-scrollbar-track { background: transparent; }
 
 .repeat { color: var(--muted); }
+/* Smart counter heat: a line seen 3, 10, 100+ times reads warmer. */
+.heat-1 .repeat { color: var(--note); }
+.heat-2 .repeat { color: var(--warn); font-weight: 600; }
+.heat-3 .repeat { color: var(--error); font-weight: 600; }

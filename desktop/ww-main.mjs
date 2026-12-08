@@ -80,6 +80,7 @@ import {
   peerLaunchSuppressionMatches,
   wwLaunchRevealsDesk,
 } from "../lib/ww-launch-intent.mjs";
+import { createLogFolder, createRotatingLogFile } from "../lib/ww-log-fold.mjs";
 import { createDesktopRecoveryManager } from "./ww-recovery-main.mjs";
 
 export const WW_LINUX_DESKTOP_PROCESS_TITLE = "workwire-desktop";
@@ -94,10 +95,13 @@ const REMOTE_SYNC_INTERVAL_MS = 1_500;
 const LAN_SWEEP_COOLDOWN_MS = 20_000;
 const BEACON_PEER_STALE_MS = 10_000;
 const LOCAL_WATCH_REFRESH_DEBOUNCE_MS = 150;
-const WINDOW_ICON_CANDIDATE_RELATIVE_PATHS = [
-  path.join("desktop", "assets", "workwire", "icon.png"),
-  path.join("desktop", "assets", "workwire", "icon.ico"),
-];
+// Windows gets the real multi-size ICO first: a nativeImage made from an
+// .ico path keeps every frame, so the tray and taskbar pick the DPI-exact
+// one instead of shrinking one large bitmap (which read smaller than the
+// service console's and Mirage's tray icons).
+const WINDOW_ICON_CANDIDATE_RELATIVE_PATHS = process.platform === "win32"
+  ? [path.join("desktop", "assets", "workwire", "icon.ico"), path.join("desktop", "assets", "workwire", "icon.png")]
+  : [path.join("desktop", "assets", "workwire", "icon.png"), path.join("desktop", "assets", "workwire", "icon.ico")];
 
 // Establish the native desktop identity before Electron computes userData or
 // acquires the singleton lock. In development Electron otherwise falls back to
@@ -238,12 +242,22 @@ function formatErrorMessage(error, fallback = "WorkWire failed.") {
   return String(error?.message || fallback);
 }
 
+// Same smart counter and 8 MiB rollover as `ww serve`, which writes the same
+// ww.log: a desk error that repeats every few seconds becomes a few lines and
+// one "↻ ×N more" summary per widening window.
+const deskLogFile = createRotatingLogFile({ filePath: WW_LOG_PATH });
+const deskLogFolder = createLogFolder({
+  emit: (text) => {
+    try {
+      fs.mkdirSync(path.dirname(WW_LOG_PATH), { recursive: true });
+      deskLogFile.append(`[${new Date().toISOString()}] ${text}\n`);
+    } catch {}
+  },
+  autoFlushMs: 15_000,
+});
+
 function appendLogLine(message) {
-  const line = `[${new Date().toISOString()}] ${String(message || "")}\n`;
-  try {
-    fs.mkdirSync(path.dirname(WW_LOG_PATH), { recursive: true });
-    fs.appendFileSync(WW_LOG_PATH, line, "utf8");
-  } catch {}
+  deskLogFolder.push(String(message || ""));
 }
 
 function logInfo(message) {
@@ -2425,7 +2439,7 @@ function ensureAppTray() {
     return null;
   }
   try {
-    appTray = new Tray(icon.image.resize({ width: 22, height: 22 }));
+    appTray = new Tray(process.platform === "win32" ? icon.image : icon.image.resize({ width: 22, height: 22 }));
   } catch (error) {
     appendLogLine(`[WorkWire] Tray unavailable: ${formatErrorMessage(error)}`);
     appTray = null;
