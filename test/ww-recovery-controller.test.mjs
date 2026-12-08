@@ -429,3 +429,44 @@ test("recovery artifact uploads resume after a transient transport reset", async
   assert.equal(artifact.size, 6);
   assert.equal(artifact.complete, true);
 });
+
+test("a retry that re-queues a job the agent is still finishing never wedges the agent's queue", async () => {
+  await withController(async (controller, info) => {
+    const client = createRecoveryClient({ url: `http://127.0.0.1:${info.port}` });
+    const agent = await connectAgent(info, "wwra_retry_race");
+    const caseRecord = await client.createCase({ targetAgentId: "wwra_retry_race", goal: "Retry race" });
+    const runJob = async (label) => {
+      const job = await client.createJob({
+        caseId: caseRecord.id,
+        targetAgentId: "wwra_retry_race",
+        steps: [{ id: `step_${label}`, action: "command.exec", params: { argv: ["true"] } }],
+      });
+      await agent.next((message) => message.type === "controller.job.offer" && message.job?.id === job.id);
+      agent.socket.send(JSON.stringify({ type: "agent.job.accept", jobId: job.id }));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      // Sakura, 2026-12-08: the controller restarted mid-job, the operator's
+      // tool retried the interrupted job, and only then did the agent report
+      // that same run finished.
+      await controller.getStore().transitionJob(job.id, "interrupted", { reason: "controller-restarted", interruptedAt: new Date().toISOString() });
+      const retried = await fetch(`http://127.0.0.1:${info.port}/v1/recovery/jobs/${job.id}/retry`, { method: "POST" }).then((response) => response.json());
+      assert.equal(retried.job.state, "queued");
+      return job;
+    };
+
+    const finished = await runJob("ok");
+    agent.socket.send(JSON.stringify({ type: "agent.job.result", jobId: finished.id, agentSeq: 3, result: { ok: true, exitCode: 0 } }));
+    await agent.next((message) => message.type === "controller.result.ack" && message.jobId === finished.id);
+    const settled = await client.getJob(finished.id);
+    assert.equal(settled.job.state, "succeeded");
+    assert.equal(settled.job.reconciledAfterRetry, true);
+
+    // The lane is free: the next job is offered at once.
+    const failed = await runJob("fail");
+    agent.socket.send(JSON.stringify({ type: "agent.job.result", jobId: failed.id, agentSeq: 5, result: { ok: false, exitCode: 1 } }));
+    await agent.next((message) => message.type === "controller.result.ack" && message.jobId === failed.id);
+    // A failed run leaves the requested retry queued, and it is offered again.
+    const reoffered = await agent.next((message) => message.type === "controller.job.offer" && message.job?.id === failed.id);
+    assert.equal(reoffered.job.id, failed.id);
+    agent.socket.close();
+  });
+});
