@@ -1,25 +1,23 @@
 import path from "node:path";
-import fs from "node:fs";
 import process from "node:process";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, Tray } from "electron";
 import { classifyWwServiceLine, createWwServiceSupervisor } from "../lib/ww-service-supervisor.mjs";
 import { loadWwConfig } from "../lib/ww-config-store.mjs";
+import { wwServiceConsoleIconCandidates, wwServiceConsoleWantsPanel } from "./ww-service-console-policy.mjs";
 
 // The tray service console replaces the elevated cmd.exe window that used to
 // host `ww serve` on Windows. WorkWire.exe is a GUI-subsystem process, so the
-// scheduled task no longer opens a console at all. The panel is narrow, never
-// always-on-top, created only while shown, and closes back to the tray.
+// scheduled task no longer opens a console at all. The console starts hidden
+// in the tray and opens its panel only on request (tray click or `--show`).
+// The panel is narrow, never always-on-top, created only while shown, and
+// closes back to the tray.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_BASE_DIR = path.resolve(__dirname, "..");
 const PANEL_HTML = path.join(APP_BASE_DIR, "desktop", "ww", "service-console.html");
 const PRELOAD = path.join(APP_BASE_DIR, "desktop", "ww-service-console-preload.cjs");
-const ICON_CANDIDATES = [
-  path.join(APP_BASE_DIR, "desktop", "assets", "workwire", "icon.png"),
-  path.join(APP_BASE_DIR, "desktop", "assets", "workwire", "icon.ico"),
-];
 const MAX_LINES = 300;
 const STATUS_POLL_MS = 3_000;
 const DISCOVER_TIMEOUT_MS = 1_500;
@@ -28,12 +26,15 @@ export const WW_SERVICE_CONSOLE_CHANNELS = Object.freeze({
   update: "ww-service-console:update",
 });
 
+// The first candidate that decodes wins. On Windows that is the multi-size
+// ICO: an unresized image created from it keeps its path, so the tray and
+// taskbar load the frame that matches the display scale.
 function resolveIcon() {
-  const candidates = process.platform === "win32" ? [...ICON_CANDIDATES].reverse() : ICON_CANDIDATES;
-  const iconPath = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!iconPath) return null;
-  const image = nativeImage.createFromPath(iconPath);
-  return image.isEmpty() ? null : image;
+  for (const candidate of wwServiceConsoleIconCandidates()) {
+    const image = nativeImage.createFromPath(candidate);
+    if (!image.isEmpty()) return image;
+  }
+  return null;
 }
 
 async function discoverLocalService(port) {
@@ -68,7 +69,6 @@ export async function runWwServiceConsole({ flags = {}, argv = [] } = {}) {
     return;
   }
 
-  const wantsShow = (values = []) => values.includes("--show");
   const wantsHide = (values = []) => values.includes("--hide");
   const nodePath = String(flags.node || "").trim();
   const entryPath = path.resolve(String(flags.entry || path.join(APP_BASE_DIR, "ww.mjs")));
@@ -202,9 +202,11 @@ export async function runWwServiceConsole({ flags = {}, argv = [] } = {}) {
 
   ipcMain.handle(WW_SERVICE_CONSOLE_CHANNELS.getState, () => state());
 
+  // A relaunch (the scheduled task's watchdog trigger, a script) only opens
+  // or hides the panel when it explicitly asks to; otherwise it is a no-op.
   app.on("second-instance", (_event, secondArgv = []) => {
     if (wantsHide(secondArgv)) hidePanel();
-    else showPanel();
+    else if (wwServiceConsoleWantsPanel(secondArgv)) showPanel();
   });
   // Closing the panel must never stop the file service.
   app.on("window-all-closed", () => {});
@@ -219,7 +221,7 @@ export async function runWwServiceConsole({ flags = {}, argv = [] } = {}) {
   Menu.setApplicationMenu(null);
   const icon = resolveIcon();
   if (icon) {
-    tray = new Tray(icon.resize({ width: process.platform === "win32" ? 16 : 22, height: process.platform === "win32" ? 16 : 22 }));
+    tray = new Tray(process.platform === "win32" ? icon : icon.resize({ width: 22, height: 22 }));
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: "Show service console", click: showPanel },
       { label: "Open WorkWire", click: openDesk },
@@ -233,5 +235,6 @@ export async function runWwServiceConsole({ flags = {}, argv = [] } = {}) {
   updateTray();
   void refreshStatus();
   setInterval(() => void refreshStatus(), STATUS_POLL_MS).unref?.();
-  if (wantsShow(argv) || !tray) showPanel();
+  if (!tray) process.stderr.write("WorkWire service console has no tray icon; the panel stays hidden until `--show`.\n");
+  if (wwServiceConsoleWantsPanel(argv)) showPanel();
 }

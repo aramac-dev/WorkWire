@@ -239,3 +239,55 @@ test("service console panel renders identity, collapses repeats, and reports sta
   assert.equal(document.getElementById("live-icon").textContent, "✖");
   dom.window.close();
 });
+
+test("service console uses its own multi-size icon, never the WorkWire desk icon", async () => {
+  const { WW_SERVICE_CONSOLE_ICON, wwServiceConsoleIconCandidates } = await import("../desktop/ww-service-console-policy.mjs");
+  assert.deepEqual(wwServiceConsoleIconCandidates({ platform: "win32" }), [WW_SERVICE_CONSOLE_ICON.ico, WW_SERVICE_CONSOLE_ICON.png]);
+  assert.deepEqual(wwServiceConsoleIconCandidates({ platform: "linux" }), [WW_SERVICE_CONSOLE_ICON.png, WW_SERVICE_CONSOLE_ICON.ico]);
+  assert.deepEqual(wwServiceConsoleIconCandidates({ platform: "win32", existsSync: (file) => file.endsWith(".png") }), [WW_SERVICE_CONSOLE_ICON.png]);
+  for (const file of Object.values(WW_SERVICE_CONSOLE_ICON)) assert.match(file, /[\\/]assets[\\/]workwire-service[\\/]icon\.(ico|png)$/u);
+
+  const [ico, png, deskIco, deskPng, host] = await Promise.all([
+    fs.readFile(WW_SERVICE_CONSOLE_ICON.ico),
+    fs.readFile(WW_SERVICE_CONSOLE_ICON.png),
+    fs.readFile(new URL("../desktop/assets/workwire/icon.ico", import.meta.url)),
+    fs.readFile(new URL("../desktop/assets/workwire/icon.png", import.meta.url)),
+    fs.readFile(new URL("../desktop/ww-service-console.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.ok(!ico.equals(deskIco) && !png.equals(deskPng));
+  assert.doesNotMatch(host, /assets["\\/, ]+workwire["\\/, ]+icon/u);
+  // A real ICO directory (not a renamed PNG) carrying every tray/taskbar frame
+  // Windows asks for at 100–200 % scale, each 32-bit with alpha.
+  assert.equal(ico.readUInt16LE(0), 0);
+  assert.equal(ico.readUInt16LE(2), 1);
+  const frames = [];
+  for (let index = 0; index < ico.readUInt16LE(4); index += 1) {
+    const entry = 6 + index * 16;
+    const size = ico[entry] || 256;
+    assert.equal(ico[entry + 1] || 256, size);
+    assert.equal(ico.readUInt16LE(entry + 6), 32);
+    assert.ok(ico.readUInt32LE(entry + 12) + ico.readUInt32LE(entry + 8) <= ico.length);
+    frames.push(size);
+  }
+  for (const size of [16, 20, 24, 32, 40, 48, 256]) assert.ok(frames.includes(size), `ICO frame ${size} missing`);
+  assert.equal(png.subarray(1, 4).toString("latin1"), "PNG");
+  assert.equal(png.readUInt32BE(16), 512);
+  assert.equal(png.readUInt32BE(20), 512);
+  assert.equal(png[25], 6, "PNG must carry an alpha channel");
+});
+
+test("service console stays hidden in the tray unless a launch explicitly asks for the panel", async () => {
+  const { wwServiceConsoleWantsPanel } = await import("../desktop/ww-service-console-policy.mjs");
+  const task = ["service-console", "--node", "C:\\ProgramData\\WorkWire\\recovery-agent\\node.exe", "--entry", "C:\\Users\\Sakura\\WorkWire\\ww.mjs"];
+  assert.equal(wwServiceConsoleWantsPanel(task), false);
+  assert.equal(wwServiceConsoleWantsPanel([]), false);
+  assert.equal(wwServiceConsoleWantsPanel(undefined), false);
+  assert.equal(wwServiceConsoleWantsPanel([...task, "--show"]), true);
+  assert.equal(wwServiceConsoleWantsPanel([...task, "--show", "--hide"]), false);
+  const host = await fs.readFile(new URL("../desktop/ww-service-console.mjs", import.meta.url), "utf8");
+  // Neither the first launch, a missing tray icon, nor a relaunch may open the
+  // panel on its own.
+  assert.doesNotMatch(host, /\|\|\s*!tray\)\s*showPanel/u);
+  assert.match(host, /if \(wwServiceConsoleWantsPanel\(argv\)\) showPanel\(\);/u);
+  assert.match(host, /else if \(wwServiceConsoleWantsPanel\(secondArgv\)\) showPanel\(\);/u);
+});

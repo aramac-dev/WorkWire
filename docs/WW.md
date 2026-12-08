@@ -66,9 +66,17 @@ On Windows the `WorkWire Serve` task hosts the service through
 service console is a narrow tray panel in the ARAMAC shell language: the same
 ✓/→/▲/✖ line grammar, the six-dot braille spinner, the identity, release,
 transfer governor and peer of the running service, and its recent log with
-repeated lines collapsed. It is never always-on-top; closing it returns it to
-the tray, and `WorkWire.exe service-console --show` or `--hide` toggles it
-from a script.
+repeated lines collapsed. It has its own amber comet icon
+(`desktop/assets/workwire-service/`), distinct from the desk's, and starts
+hidden in the tray: only a tray click or `WorkWire.exe service-console --show`
+opens the panel (`--hide` closes it), so task relaunches and restarts never
+put a window on the desktop. It is never always-on-top and closing it
+returns it to the tray.
+
+A desk started by the other PC's link handoff (`--skip-peer-launch`, including
+its release relaunches) runs in the tray and attaches to the hosted service;
+the other PC linking never raises it. Launching WorkWire on that machine, or
+its tray icon, shows it.
 
 ## Synchronization and conflicts
 

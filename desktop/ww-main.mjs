@@ -78,6 +78,7 @@ import {
   buildWwLaunchIntent,
   parseWwDesktopFlags,
   peerLaunchSuppressionMatches,
+  wwLaunchRevealsDesk,
 } from "../lib/ww-launch-intent.mjs";
 import { createDesktopRecoveryManager } from "./ww-recovery-main.mjs";
 
@@ -1886,7 +1887,8 @@ async function handlePeerDesktopLaunchRequest(request = {}) {
       explicit: true,
     });
 
-    focusMainWindow();
+    // The other PC linking never raises this desk; it stays where it is
+    // (hidden in the tray, or wherever the operator left it).
     const requesterName = String(launchRequest.requester.name || "").trim() || "the other PC";
     pushNotification(`WorkWire linked with ${requesterName}`, "success");
     pushActivity("Linked from peer launch", requesterName, {
@@ -2341,9 +2343,11 @@ function createManagedWindow({
   return window;
 }
 
-function createWindow() {
+function createWindow({ reveal = true } = {}) {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    focusMainWindow();
+    if (reveal) {
+      focusMainWindow();
+    }
     return mainWindow;
   }
 
@@ -2368,6 +2372,11 @@ function createWindow() {
   });
   mainWindow.once("ready-to-show", () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
+      return;
+    }
+    if (!reveal) {
+      logInfo("[WorkWire] Desktop window ready in the tray (started by the other PC).");
+      sendEvent("state");
       return;
     }
     logInfo("[WorkWire] Desktop window ready.");
@@ -2705,7 +2714,11 @@ function registerIpc() {
 async function bootstrapState() {
   config = await loadWwConfig();
   persistedConfig = clone(config);
-  const startupIntent = buildWwLaunchIntent(parseWwDesktopFlags(process.argv.slice(2)));
+  // The shared extractor keeps the first flag of a packaged launch
+  // (`WorkWire.exe --service-host ...`), which a fixed argv.slice(2) dropped:
+  // a peer-launched Windows desk then lost its attach target and started a
+  // second file service on 4851 instead of attaching to the hosted one.
+  const startupIntent = buildWwLaunchIntent(parseWwDesktopFlags());
   applyLaunchIntentToConfig(startupIntent);
   if (!valuesEqual(config, persistedConfig)) {
     await persistConfig();
@@ -2805,8 +2818,11 @@ function startDesktopReleaseActivator() {
 
 app.on("second-instance", (_event, commandLine = []) => {
   void app.whenReady().then(async () => {
-    createWindow();
-    focusMainWindow();
+    const reveal = wwLaunchRevealsDesk(buildWwLaunchIntent(parseWwDesktopFlags(commandLine)));
+    createWindow({ reveal });
+    if (reveal) {
+      focusMainWindow();
+    }
     await queueLaunchArgs(commandLine);
     await requestPeerDesktopLaunch();
   }).catch((error) => {
@@ -2876,7 +2892,7 @@ installAppSessionSecurity();
 await bootstrapState();
 await flushPendingLaunchArgs();
 registerIpc();
-createWindow();
+createWindow({ reveal: wwLaunchRevealsDesk(buildWwLaunchIntent(parseWwDesktopFlags())) });
 ensureAppTray();
 init().then(() => {
   startDesktopReleaseActivator();

@@ -276,8 +276,10 @@ launches `WorkWire.exe service-console --node NODE --entry ww.mjs`: a GUI
 process that runs `ww serve` hidden, restarts it with backoff, and owns it
 through its stdin pipe (`WW_SERVICE_EXIT_WITH_STDIN=1`), so stopping the task
 or killing the host shuts the service down cleanly instead of orphaning it on
-4851. Its tray panel is the Windows service console; there is no cmd.exe
-window.
+4851. Its tray panel is the Windows service console; it starts hidden and
+opens only on a tray click or `--show`, and there is no cmd.exe window. A
+desk launched by HINOKI's link handoff stays in the tray and attaches to
+that service instead of hosting a second one on 4851.
 
 Converge HINOKI with the same protected token file:
 

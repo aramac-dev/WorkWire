@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import {
   buildPeerLaunchSuppression,
   buildWwLaunchIntent,
@@ -118,4 +119,40 @@ test("ww peer launch suppression matches the intended peer only", () => {
     port: 4851,
     token: "other-token",
   }), true);
+});
+
+test("a desk launched by the other PC's handoff stays in the tray; local launches reveal it", async () => {
+  const { wwLaunchRevealsDesk } = await import("../lib/ww-launch-intent.mjs");
+  const peerHandoff = [
+    "C:\\Users\\Sakura\\AppData\\Local\\WorkWire\\app\\WorkWire.exe",
+    "--service-host", "127.0.0.1", "--service-port", "4851",
+    "--skip-peer-launch",
+    "--local", "C:\\Users\\Sakura\\WorkWire\\Portal",
+    "--peer", "192.168.8.104:4851",
+  ];
+  const peerIntent = buildWwLaunchIntent(parseWwDesktopFlags(peerHandoff));
+  assert.equal(wwLaunchRevealsDesk(peerIntent), false);
+  assert.equal(peerIntent.service.host, "127.0.0.1");
+  assert.equal(wwLaunchRevealsDesk(buildWwLaunchIntent(parseWwDesktopFlags(["C:\\WorkWire.exe"]))), true);
+  assert.equal(wwLaunchRevealsDesk(buildWwLaunchIntent(parseWwDesktopFlags(["C:\\WorkWire.exe", "--local", "C:\\p"]))), true);
+  assert.equal(wwLaunchRevealsDesk({}), true);
+});
+
+test("desk window reveal is gated on local intent and peer link requests never raise it", async () => {
+  const main = await fs.readFile(new URL("../desktop/ww-main.mjs", import.meta.url), "utf8");
+  const peerHandler = main.slice(
+    main.indexOf("async function handlePeerDesktopLaunchRequest("),
+    main.indexOf("function joinPaneChildPath("),
+  );
+  assert.ok(peerHandler.length > 0);
+  assert.doesNotMatch(peerHandler, /focusMainWindow\(|\.show\(\)|\.focus\(\)/u);
+  // The packaged first flag (`WorkWire.exe --service-host ...`) must survive.
+  assert.doesNotMatch(main, /parseWwDesktopFlags\(process\.argv\.slice\(2\)\)/u);
+  assert.match(main, /const startupIntent = buildWwLaunchIntent\(parseWwDesktopFlags\(\)\);/u);
+  assert.match(main, /createWindow\(\{ reveal: wwLaunchRevealsDesk\(buildWwLaunchIntent\(parseWwDesktopFlags\(\)\)\) \}\);/u);
+  const secondInstance = main.slice(main.indexOf('app.on("second-instance"'), main.indexOf('app.on("activate"'));
+  assert.match(secondInstance, /const reveal = wwLaunchRevealsDesk\(buildWwLaunchIntent\(parseWwDesktopFlags\(commandLine\)\)\);/u);
+  assert.match(secondInstance, /createWindow\(\{ reveal \}\);\s*if \(reveal\) \{\s*focusMainWindow\(\);/u);
+  const createWindowSource = main.slice(main.indexOf("function createWindow("), main.indexOf("function hideMainWindowToTray("));
+  assert.match(createWindowSource, /if \(!reveal\) \{[^}]*return;\s*\}/u);
 });
