@@ -606,7 +606,25 @@ export async function runServeCommand({
   let recoveryInfo = null;
   let recoveryCompanionWatchdog = null;
   let shutdownPromise = null;
+  let shutdownImpl = null;
   let peerUpdatePromise = Promise.resolve();
+  // A supervising host (the Windows tray service console) owns this process
+  // through its stdin pipe. When the host exits for any reason the pipe
+  // closes and the service shuts down cleanly instead of lingering, even while
+  // it is still starting or standing by for its port.
+  if (keepAlive && String(processImpl.env?.WW_SERVICE_EXIT_WITH_STDIN || "") === "1" && processImpl.stdin) {
+    const exitWithHost = () => {
+      if (shutdownImpl) {
+        void shutdownImpl(0);
+      } else {
+        processImpl.exit(0);
+      }
+    };
+    processImpl.stdin.once("end", exitWithHost);
+    processImpl.stdin.once("close", exitWithHost);
+    processImpl.stdin.once("error", exitWithHost);
+    processImpl.stdin.resume();
+  }
   const terminalFormatter = getWwTerminalFormatter(stdout, terminalTitle);
   terminalFormatter?.bindAnimationSignals(processImpl);
   terminalFormatter?.animate("activeThinker", { label: "WorkWire service starting" });
@@ -873,6 +891,7 @@ export async function runServeCommand({
     })();
     return shutdownPromise;
   };
+  shutdownImpl = shutdown;
 
   releaseActivator = createWwReleaseActivatorImpl({
     log: serviceLog,

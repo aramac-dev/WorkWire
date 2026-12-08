@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WorkWire Service</title>
+    <link rel="stylesheet" href="service-console.css">
+  </head>
+  <body>
+    <header class="titlebar">
+      <span class="titlebar-name">WorkWire</span>
+      <span class="titlebar-sep" aria-hidden="true">·</span>
+      <span class="titlebar-machine" id="titlebar-machine">service</span>
+    </header>
+    <main class="console">
+      <section class="segment segment-service" aria-labelledby="service-title">
+        <h2 class="segment-title" id="service-title">Service</h2>
+        <ul class="rows" id="service-rows"></ul>
+      </section>
+      <section class="segment segment-activity" aria-labelledby="activity-title">
+        <h2 class="segment-title" id="activity-title">Activity</h2>
+        <div class="row row-live" id="live-row" role="status">
+          <span class="row-icon spinner" id="live-icon" aria-hidden="true">⠋</span>
+          <span class="row-text" id="live-text">Starting the file service</span>
+          <span class="row-meta" id="live-meta"></span>
+        </div>
+        <ol class="rows rows-log" id="log-rows" aria-label="Service log"></ol>
+      </section>
+    </main>
+    <script src="service-console.js"></script>
+  </body>
+</html>

@@ -271,7 +271,13 @@ The script atomically overlays only manifest files, moves release extras into a
 recoverable backup, verifies both hashes, converges pairing, repairs the live
 desktop junction/shortcuts, configures the external recovery controller, fixes
 Windows UTC/time-zone state, installs a persistent one-minute service watchdog,
-starts the file service, and consumes the uploaded token file.
+starts the file service, and consumes the uploaded token file. The serve task
+launches `WorkWire.exe service-console --node NODE --entry ww.mjs`: a GUI
+process that runs `ww serve` hidden, restarts it with backoff, and owns it
+through its stdin pipe (`WW_SERVICE_EXIT_WITH_STDIN=1`), so stopping the task
+or killing the host shuts the service down cleanly instead of orphaning it on
+4851. Its tray panel is the Windows service console; there is no cmd.exe
+window.
 
 Converge HINOKI with the same protected token file:
 

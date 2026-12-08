@@ -54,6 +54,13 @@ export function launchPackagedWwDesktop({
 }
 
 export function resolvePackagedWwRuntimeMode(argv = extractElectronAppArgv(process.argv)) {
+  if (argv[0] === "service-console") {
+    return {
+      kind: "service-console",
+      argv,
+      parsed: parseWwArgv(argv.slice(1)),
+    };
+  }
   const parsed = parseWwArgv(argv);
   if (parsed.flags.help === true || parsed.positionals.includes("-h") || argv.includes("-h")) {
     return {
@@ -94,6 +101,12 @@ export async function runPackagedWwRuntime({
       engineering: wantsWwEngineeringHelp(argv),
     });
     return "exit";
+  }
+
+  if (mode.kind === "service-console") {
+    const { runWwServiceConsole } = await import("./ww-service-console.mjs");
+    await runWwServiceConsole({ flags: mode.parsed.flags, argv });
+    return "service-console";
   }
 
   if (mode.kind === "command") {

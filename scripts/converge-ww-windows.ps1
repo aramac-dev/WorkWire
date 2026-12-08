@@ -196,15 +196,15 @@ function Register-ServeTask {
   # 10. Resolve the account through its SID, then use the fully-qualified local
   # name that the native module serializes correctly for both task fields.
   $taskUserId = "{0}\{1}" -f $env:COMPUTERNAME, $localUser.Name
-  # Tiny-file batches issue many independent filesystem operations.  Set the
-  # Node pool before process start so NTFS opens/writes can overlap instead of
-  # being serialized through Node's four-worker default.
-  # Keep the interactive cmd.exe service console readable: UTF-8 plus the
-  # known-good Unicode frame preserve the rich panel, while only the status
-  # and motion glyph classes use conservative CMD-safe fallbacks.
-  $consoleTitle = "WorkWire - {0} Service" -f ($UserName -replace '[^A-Za-z0-9 _-]', '')
-  $command = 'chcp 65001>nul&&set WW_TERMINAL_BORDERS=unicode&&set WW_TERMINAL_STATUS_GLYPHS=ascii&&set WW_TERMINAL_ANIMATION_GLYPHS=ascii&&set WW_TERMINAL_COLOR=on&&title {0}&&set UV_THREADPOOL_SIZE=32&&"{1}" "{2}" serve' -f $consoleTitle, $NodePath, $entry
-  $action = New-ScheduledTaskAction -Execute $env:ComSpec -Argument ('/d /s /c "{0}"' -f $command) -WorkingDirectory $PortalRoot
+  # WorkWire.exe is a GUI-subsystem process, so the task opens no console
+  # window. Its tray service console runs `ww serve` hidden (with the Node pool
+  # widened to 32 workers for tiny-file batches), relays the output into a
+  # narrow panel that closes back to the tray, and owns the service through
+  # its stdin pipe so stopping the task never orphans the file service.
+  $desktopExe = Join-Path $UserProfilePath "AppData\Local\WorkWire\app\WorkWire.exe"
+  if (-not (Test-Path -LiteralPath $desktopExe -PathType Leaf)) { throw "Installed WorkWire.exe is missing at $desktopExe." }
+  $argument = 'service-console --node "{0}" --entry "{1}"' -f $NodePath, $entry
+  $action = New-ScheduledTaskAction -Execute $desktopExe -Argument $argument -WorkingDirectory $PortalRoot
   $logon = New-ScheduledTaskTrigger -AtLogOn -User $taskUserId
   $watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds(5) `
     -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)

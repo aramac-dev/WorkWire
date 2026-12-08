@@ -1,0 +1,141 @@
+/* WorkWire service console: the ARAMAC master shell language (Scripts/lib/ui.sh)
+   in a narrow tray panel. Colors are the ui.sh xterm-256 palette. */
+:root {
+  color-scheme: dark;
+  --bg: #1e1f22;
+  --frame: #5fafff;          /* 75  C_FRAME */
+  --text: #d0d0d0;           /* 252 C_TEXT */
+  --muted: #949494;          /* 246 C_MUTED */
+  --ok: #5faf5f;             /* 71  C_SUCCESS */
+  --info: #ffaf5f;           /* 215 arrow */
+  --warn: #d7af00;           /* 178 C_WARN */
+  --error: #ff5f5f;          /* 203 C_ERROR */
+  --note: #d7af87;           /* 180 C_NOTE (spinner) */
+  --highlight: #ffd700;      /* 220 C_HIGHLIGHT */
+  --lavender: #d7afff;       /* 183 C_LAVENDER */
+  --accent: #87d7ff;         /* 117 C_ACCENT */
+  --peach: #ffaf87;          /* 216 C_PEACH */
+  --line: 20px;
+  font-family: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "DejaVu Sans Mono", ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: var(--line);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  user-select: none;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+.titlebar {
+  flex: 0 0 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 calc(100% - env(titlebar-area-width, 100%) + 12px) 0 14px;
+  color: var(--muted);
+  -webkit-app-region: drag;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.titlebar-name { color: var(--text); }
+.titlebar-machine { color: var(--accent); overflow: hidden; text-overflow: ellipsis; }
+
+.console {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 10px 10px;
+  border: 1px solid var(--frame);
+  border-top: 0;
+}
+
+.segment {
+  border-top: 1px solid var(--frame);
+  padding: 0 12px 10px;
+}
+
+.segment-title {
+  display: table;
+  margin: -1px auto 10px;
+  padding: 7px 22px;
+  border: 1px solid var(--frame);
+  border-top-color: var(--frame);
+  font: inherit;
+  font-weight: 400;
+  color: var(--accent);
+}
+
+.segment-activity .segment-title { color: var(--lavender); }
+
+.segment-activity {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 6px;
+  min-height: var(--line);
+  white-space: nowrap;
+}
+
+.row-icon { text-align: center; }
+.row-text { overflow: hidden; text-overflow: ellipsis; }
+.row-meta { color: var(--muted); }
+.row-label { color: var(--text); }
+.row-value { color: var(--highlight); }
+.row-value.is-version { color: var(--lavender); }
+.row-value.is-quiet { color: var(--muted); }
+
+.tone-ok .row-icon { color: var(--ok); }
+.tone-info .row-icon { color: var(--info); }
+.tone-warn .row-icon { color: var(--warn); }
+.tone-error .row-icon { color: var(--error); }
+.tone-bullet .row-icon { color: var(--muted); }
+.tone-error .row-text { color: var(--peach); }
+
+.row-live {
+  grid-template-columns: 16px minmax(0, max-content) 1fr;
+  margin-bottom: 4px;
+}
+.spinner { color: var(--note); }
+.row-live.tone-error .row-icon { color: var(--error); }
+
+.rows-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: #3a3b40 transparent;
+}
+
+.rows-log::-webkit-scrollbar { width: 8px; }
+.rows-log::-webkit-scrollbar-thumb { background: #3a3b40; border-radius: 4px; }
+.rows-log::-webkit-scrollbar-track { background: transparent; }
+
+.repeat { color: var(--muted); }

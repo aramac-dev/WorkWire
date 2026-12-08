@@ -61,6 +61,15 @@ claiming that the link stopped. On the next intentional WorkWire launch, the
 same authenticated recovery path re-enables and starts the peer task before
 auto-linking.
 
+On Windows the `WorkWire Serve` task hosts the service through
+`WorkWire.exe service-console` instead of an elevated cmd.exe window. The
+service console is a narrow tray panel in the ARAMAC shell language: the same
+✓/→/▲/✖ line grammar, the six-dot braille spinner, the identity, release,
+transfer governor and peer of the running service, and its recent log with
+repeated lines collapsed. It is never always-on-top; closing it returns it to
+the tray, and `WorkWire.exe service-console --show` or `--hide` toggles it
+from a script.
+
 ## Synchronization and conflicts
 
 Ordinary files and directories are synchronized recursively, including deletions. Symbolic links are intentionally ignored and cannot be transferred through the service.

@@ -14,7 +14,10 @@ archived historical evidence and must not be used as current configuration.
 - File config: `C:\Users\Sakura\.config\workwire\ww-config.json`.
 - GUI: `C:\Users\Sakura\AppData\Local\WorkWire\app\WorkWire.exe`; its
   `resources\app` junction targets the source root.
-- File service: scheduled task `WorkWire Serve`, TCP 4851.
+- File service: scheduled task `WorkWire Serve`, TCP 4851. The task runs
+  `WorkWire.exe service-console`, which hosts `ww serve` without a console
+  window and keeps a narrow service console in the tray (click the tray icon
+  to show it; closing it returns it to the tray and never stops the service).
 - Recovery agent: scheduled task `WorkWire Recovery Agent`, LocalSystem.
 - Recovery desk: external HINOKI controller, never a Sakura-local controller.
 
