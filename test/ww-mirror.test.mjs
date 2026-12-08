@@ -304,8 +304,11 @@ test("ww mirror backs off clean cycles while retaining the active interval", asy
 
     try {
       mirror.start();
-      for (let attempt = 0; attempt < 100 && mirror.getStatus().completedCycles < 1; attempt += 1) {
-        await new Promise((resolve) => setImmediate(resolve));
+      // The cycle performs real filesystem I/O; bound the wait by time rather
+      // than event-loop ticks so a loaded full-suite run cannot starve it.
+      const deadline = Date.now() + 5_000;
+      while (mirror.getStatus().completedCycles < 1 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
       }
       assert.equal(mirror.getStatus().completedCycles, 1);
       assert.equal(scheduled[0]?.delayMs, 5_000);

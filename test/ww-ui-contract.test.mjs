@@ -15,6 +15,14 @@ test("ww desktop exposes a dedicated Linux process identity for host traffic con
   assert.match(mainSource, /process\.platform === "linux"/);
 });
 
+test("ww desktop embedded service applies the shared transfer governor", () => {
+  const startLocalService = mainSource.slice(
+    mainSource.indexOf("async function startLocalService()"),
+    mainSource.indexOf("serviceInfo = await serviceController.start();"),
+  );
+  assert.match(startLocalService, /transferRateBytesPerSecond: config\.service\.transferRateBytesPerSecond/);
+});
+
 test("ww desktop shell exposes the two-pane workspace with a narrow center action rail", () => {
   const dom = new JSDOM(html);
   const { document } = dom.window;

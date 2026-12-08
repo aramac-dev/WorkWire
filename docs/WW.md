@@ -29,6 +29,14 @@ The desktop desk browses only the portal environment, the `Portal/` directory in
 
 The background mirror elects exactly one of the two machine IDs as the active synchronizer. This avoids two mirror engines racing over the same change. It refreshes its route from authenticated-compatible beacon data, so DHCP changes and fallback ports do not require a restart.
 
+A supervised `ww serve` drifts to an ephemeral port only when a foreign process
+holds the configured port. If that port belongs to this machine's own WorkWire
+service, such as the desktop-embedded service started while the supervised task
+was stopped, it stands by and takes the port over when the holder exits. This
+keeps exactly one service, mirror, and beacon per machine identity, so the peer
+route never alternates between two ports. The desktop-embedded service applies
+the same transfer governor as the supervised service.
+
 Every managed file service applies one shared, bidirectional data-plane governor
 to manual copies, batched small files, and mirror traffic. The default sustained
 ceiling is 24 MiB/s with a 2 MiB burst. The physical HINOKI/Sakura acceptance

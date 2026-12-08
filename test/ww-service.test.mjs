@@ -750,6 +750,129 @@ test("ww service recovers from a configured port collision by rebinding to an op
   });
 });
 
+async function waitForLog(logs, pattern, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!logs.some((line) => pattern.test(line))) {
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out waiting for log ${pattern}.`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+test("ww service stands by instead of drifting while this machine's own service holds the port", async () => {
+  await withTempDir(async (baseDir) => {
+    const desktopService = createWwService({
+      host: "127.0.0.1",
+      port: 0,
+      machineId: "same-machine",
+      token: "shared-token",
+      name: "Sakura",
+      rootPath: path.join(baseDir, "desktop"),
+    });
+    const desktopInfo = await desktopService.start();
+
+    const logs = [];
+    const supervised = createWwService({
+      host: "127.0.0.1",
+      port: desktopInfo.port,
+      machineId: "same-machine",
+      token: "shared-token",
+      name: "Sakura",
+      rootPath: path.join(baseDir, "supervised"),
+      log: (line) => logs.push(line),
+      portReclaimAttempts: 1,
+      portReclaimDelayMs: 5,
+      portStandbyIntervalMs: 20,
+    });
+    let settled = false;
+    const supervisedStart = supervised.start().finally(() => { settled = true; });
+    try {
+      await waitForLog(logs, /held by this machine's own WorkWire service; standing by/i);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(settled, false);
+      assert.doesNotMatch(logs.join("\n"), /drifting to an open port/i);
+
+      await desktopService.stop();
+      const supervisedInfo = await supervisedStart;
+      assert.equal(supervisedInfo.port, desktopInfo.port);
+      assert.match(logs.join("\n"), /took over service port \d+/i);
+      const discovered = await (await fetch(`http://127.0.0.1:${desktopInfo.port}/v1/discover`)).json();
+      assert.equal(discovered.service.machineId, "same-machine");
+    } finally {
+      await supervised.stop();
+      await desktopService.stop();
+    }
+  });
+});
+
+test("ww service stop cancels a pending port standby", async () => {
+  await withTempDir(async (baseDir) => {
+    const holder = createWwService({
+      host: "127.0.0.1",
+      port: 0,
+      machineId: "same-machine",
+      token: "shared-token",
+      rootPath: path.join(baseDir, "holder"),
+    });
+    const holderInfo = await holder.start();
+    const logs = [];
+    const waiting = createWwService({
+      host: "127.0.0.1",
+      port: holderInfo.port,
+      machineId: "same-machine",
+      token: "shared-token",
+      rootPath: path.join(baseDir, "waiting"),
+      log: (line) => logs.push(line),
+      portReclaimAttempts: 1,
+      portReclaimDelayMs: 5,
+      portStandbyIntervalMs: 20,
+    });
+    const waitingStart = waiting.start();
+    try {
+      await waitForLog(logs, /standing by/i);
+      await waiting.stop();
+      await assert.rejects(waitingStart, { code: "ERR_WW_SERVICE_STOPPED" });
+    } finally {
+      await holder.stop();
+    }
+  });
+});
+
+test("ww service still drifts when another machine's service holds the port", async () => {
+  await withTempDir(async (baseDir) => {
+    const foreign = createWwService({
+      host: "127.0.0.1",
+      port: 0,
+      machineId: "other-machine",
+      token: "foreign-token",
+      rootPath: path.join(baseDir, "foreign"),
+    });
+    const foreignInfo = await foreign.start();
+    const logs = [];
+    const local = createWwService({
+      host: "127.0.0.1",
+      port: foreignInfo.port,
+      machineId: "same-machine",
+      token: "local-token",
+      rootPath: path.join(baseDir, "local"),
+      log: (line) => logs.push(line),
+      portReclaimAttempts: 1,
+      portReclaimDelayMs: 5,
+      portStandbyIntervalMs: 20,
+    });
+    try {
+      const localInfo = await local.start();
+      assert.notEqual(localInfo.port, foreignInfo.port);
+      assert.doesNotMatch(logs.join("\n"), /standing by/i);
+      assert.match(logs.join("\n"), /drifting to an open port/i);
+    } finally {
+      await local.stop();
+      await foreign.stop();
+    }
+  });
+});
+
 test("ww transfer engine copies folders, resolves conflicts, and supports move", async () => {
   await withTempDir(async (baseDir) => {
     const remoteRoot = path.join(baseDir, "remote");

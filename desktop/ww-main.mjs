@@ -1178,6 +1178,7 @@ async function startLocalService() {
     getTrustedPeerMachineId: () => String(config.peer.machineId || "").trim(),
     recoverPortCollision: false,
     updateBundlePath: path.join(APP_BASE_DIR, "dist", "ww", `ww-linux-${process.arch}.tar.gz`),
+    transferRateBytesPerSecond: config.service.transferRateBytesPerSecond,
   });
 
   try {
