@@ -161,6 +161,8 @@ state.
 
 PXE uses dnsmasq proxyDHCP plus TFTP for iPXE only; the router remains the DHCP address server. Kernel, initrd, and SquashFS are served over HTTP.
 
+On a link with no router (HINOKI and Sakura on a direct cable since 2026-12-08), set `pxe.proxyDhcp: false` in the recovery `controller.json`. dnsmasq then serves full DHCP: reserved `pxe.dhcpHosts` entries (`{mac, address, name}`), a pool of `.200`–`.249` on a /24, the PXE host as router, `pxe.dnsServers` as DNS (default 1.1.1.1 and 8.8.8.8) and `dhcp-authoritative`. Never enable it on a link that has another DHCP server. The PXE interface's firewall zone must allow `dhcp`, `tftp` and `proxy-dhcp` (4011/udp) as well as the controller ports. Rerun `install-ww-recovery-host.sh install --interface IFACE` after recovery source changes; it keeps the unit's existing state directory and installs every shared `lib/*.mjs`.
+
 ```bash
 sudo npm run recovery:host-install -- --interface eno1
 sudo /usr/local/sbin/workwire-recovery-pxe prepare

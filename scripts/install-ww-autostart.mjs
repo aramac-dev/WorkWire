@@ -94,7 +94,7 @@ async function installFallbackAutostart() {
 
 async function main() {
   if (process.platform !== "linux") {
-    throw new Error("WW autostart installation currently supports Linux user sessions only.");
+    throw new Error("WorkWire autostart installation currently supports Linux user sessions only.");
   }
 
   runCommand("bash", [path.join(REPO_DIR, "scripts", "install-ww.sh")]);
@@ -102,10 +102,10 @@ async function main() {
   if (canUseSystemdUser()) {
     try {
       const unitPath = await installSystemdUserUnit();
-      log(`Installed WW autostart unit at ${unitPath}`);
+      log(`Installed WorkWire autostart unit at ${unitPath}`);
       log(`Manage it with: systemctl --user status ${WW_SYSTEMD_USER_UNIT_NAME}`);
       log(`Tail logs with: journalctl --user -u ${WW_SYSTEMD_USER_UNIT_NAME} -f`);
-      log(`Shared WW log file: ${resolveWwLogPath()}`);
+      log(`Shared WorkWire log file: ${resolveWwLogPath()}`);
       return;
     } catch (error) {
       log(`systemd --user install failed: ${error.message}`);
@@ -116,7 +116,7 @@ async function main() {
   const fallback = await installFallbackAutostart();
   log(`Installed fallback autostart entry at ${fallback.autostartEntryPath}`);
   log(`Installed fallback supervisor at ${fallback.launcherPath}`);
-  log(`Shared WW log file: ${fallback.logPath}`);
+  log(`Shared WorkWire log file: ${fallback.logPath}`);
 }
 
 await main().catch((error) => {

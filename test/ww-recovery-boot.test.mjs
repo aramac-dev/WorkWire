@@ -50,6 +50,43 @@ test("PXE dnsmasq config remains proxyDHCP and chains iPXE over HTTP", () => {
   );
 });
 
+test("PXE dnsmasq full-DHCP mode serves a routerless link with reservations", () => {
+  const rendered = renderDnsmasqConfig({
+    interfaceRecord,
+    tftpRoot: "/var/lib/workwire/tftp",
+    logPath: "/var/log/workwire-pxe.log",
+    bootUrl: "http://192.168.8.104:4853/v1/recovery/boot/x86_64/boot.ipxe",
+    proxyDhcp: false,
+    dhcpHosts: [{ mac: "18-03-73-2E-3F-42", address: "192.168.8.103", name: "sakura" }],
+    dnsServers: ["1.1.1.1", "8.8.8.8"],
+    leasePath: "/var/lib/workwire/pxe/dnsmasq.leases",
+  });
+  assert.doesNotMatch(rendered, /,proxy,/);
+  assert.match(rendered, /^dhcp-range=192\.168\.8\.200,192\.168\.8\.249,255\.255\.255\.0,12h$/m);
+  assert.match(rendered, /^dhcp-option=option:router,192\.168\.8\.104$/m);
+  assert.match(rendered, /^dhcp-option=option:dns-server,1\.1\.1\.1,8\.8\.8\.8$/m);
+  assert.match(rendered, /^dhcp-authoritative$/m);
+  assert.match(rendered, /^dhcp-leasefile=\/var\/lib\/workwire\/pxe\/dnsmasq\.leases$/m);
+  assert.match(rendered, /^dhcp-host=18:03:73:2e:3f:42,192\.168\.8\.103,sakura$/m);
+  assert.match(rendered, /dhcp-boot=tag:bios,tag:!ipxe,pxelinux\.0/);
+  assert.throws(() => renderDnsmasqConfig({
+    interfaceRecord,
+    tftpRoot: "/t",
+    logPath: "/l",
+    bootUrl: "http://x",
+    proxyDhcp: false,
+    dhcpHosts: [{ mac: "18:03:73:2e:3f:42", address: "10.0.0.5" }],
+  }), /not a free host address/);
+  assert.throws(() => renderDnsmasqConfig({
+    interfaceRecord,
+    tftpRoot: "/t",
+    logPath: "/l",
+    bootUrl: "http://x",
+    proxyDhcp: false,
+    dhcpHosts: [{ mac: "18:03:73:2e:3f:42", address: "192.168.8.103", name: "bad\nname" }],
+  }), /Invalid PXE host name/);
+});
+
 test("PXE script carries controller, live fetch, local exit, shell, and alternate nomodeset", () => {
   const rendered = renderIpxeScript({
     controllerUrl: "http://192.168.8.104:4852",

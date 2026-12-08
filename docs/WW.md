@@ -29,6 +29,30 @@ The desktop desk browses only the portal environment, the `Portal/` directory in
 
 The background mirror elects exactly one of the two machine IDs as the active synchronizer. This avoids two mirror engines racing over the same change. It refreshes its route from authenticated-compatible beacon data, so DHCP changes and fallback ports do not require a restart.
 
+Every managed file service applies one shared, bidirectional data-plane governor
+to manual copies, batched small files, and mirror traffic. The default sustained
+ceiling is 24 MiB/s with a 2 MiB burst. The physical HINOKI/Sakura acceptance
+run sustained about 24 MiB/s while retaining foreground internet throughput;
+higher 28--72 MiB/s trials failed the 70% retention gate. The governor is enforced at the service,
+so parallel files and multiple clients share the ceiling instead of each
+receiving a separate allowance. Set `service.transferRateBytesPerSecond` in the
+managed config to tune the durable ceiling, or use engineering flag
+`--transfer-rate-mibps`; `0` explicitly restores unlimited transfer behavior.
+On Linux, the managed service and desktop publish the process identities
+`workwire-ww` and `workwire-desktop`. Host traffic managers such as ARAMAC
+Cyber Hogs can exempt WorkWire without exempting or reprioritizing every
+unrelated Node.js or Electron workload.
+
+The center action rail includes a two-step `Hard stop link` control for a
+linked Windows peer. It uses the authenticated SYSTEM recovery agent to
+disable and stop only the peer's `WorkWire Serve` scheduled task, which also
+prevents the Windows watchdog from reviving the file host. Closing the desk
+uses the same hard-stop path before the window exits; if the recovery agent is
+unavailable, WorkWire keeps the desk open and reports the failure instead of
+claiming that the link stopped. On the next intentional WorkWire launch, the
+same authenticated recovery path re-enables and starts the peer task before
+auto-linking.
+
 ## Synchronization and conflicts
 
 Ordinary files and directories are synchronized recursively, including deletions. Symbolic links are intentionally ignored and cannot be transferred through the service.
@@ -64,7 +88,8 @@ npm run install
 npm run autostart
 ```
 
-The source launchers are `workwire` and `ww`. The user service is `workwire-ww.service`.
+The `workwire` source launcher opens the desktop application. The `ww` launcher
+is the retained agent CLI. The user service is `workwire-ww.service`.
 
 Useful checks:
 
@@ -149,8 +174,9 @@ pinned identity, and a real remote listing.
 - WorkWire does not follow or copy symbolic links. Folder transfers skip and
   report links without failing the remaining files; a move retains its source
   folder when a link was skipped so the link is never lost.
-- Mirror equality uses item kind, file size, and rounded modification time; it does not hash every file on every 1.5-second scan.
+- Mirror equality uses item kind, file size, and rounded modification time; it does not hash every file on every scan. Clean cycles back off to 5 seconds, while active mutation cycles retain the 1.5-second convergence cadence.
 - The service is designed for two paired machines, not a multi-peer mesh or an untrusted internet.
+- The transfer governor protects a shared Ethernet link; it never relays file data through the internet or recovery controller.
 
 ## Large-file transfer rule
 

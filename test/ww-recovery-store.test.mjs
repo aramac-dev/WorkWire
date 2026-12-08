@@ -78,6 +78,51 @@ test("recovery store deduplicates replayed agent events and records exact output
   });
 });
 
+test("starting a second store cannot take an aged lock from a live owner", async () => {
+  await withStore(async (_store, stateDir) => {
+    const lockPath = path.join(stateDir, ".store.lock");
+    const old = new Date(Date.now() - 120_000);
+    await fs.utimes(lockPath, old, old);
+    const contender = createRecoveryStore({ stateDir, lockTimeoutMs: 30 });
+    await assert.rejects(contender.init(), { code: "ERR_WW_RECOVERY_STORE_LOCK" });
+    assert.equal(JSON.parse(await fs.readFile(lockPath, "utf8")).pid, process.pid);
+  });
+});
+
+test("restart opens metadata before indexing logs and deduplicates a replay on demand", async (t) => {
+  const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "ww-recovery-lazy-replay-"));
+  let journalReads = 0;
+  const fsImpl = {
+    ...fs,
+    readFile(file, ...args) {
+      if (String(file).endsWith("events.jsonl")) journalReads += 1;
+      return fs.readFile(file, ...args);
+    },
+  };
+  let store = createRecoveryStore({ stateDir, fsImpl });
+  t.after(async () => {
+    await store.close();
+    await fs.rm(stateDir, { recursive: true, force: true });
+  });
+  await store.init();
+  const recoveryCase = await store.createCase({ id: "wwc_lazyreplay", targetAgentId: "wwra_alpha" });
+  const job = await store.createJob(recoveryCase.id, {
+    id: "wwj_lazyreplay", steps: [{ id: "step_exec", action: "command.exec" }],
+  });
+  const input = { type: "step.output", stepId: "step_exec", stream: "stdout", data: "output", encoding: "utf8", agentId: "wwra_alpha", bootId: "boot-a", agentSeq: 1 };
+  const original = await store.appendJobEvent(job.id, input);
+  await store.close();
+
+  journalReads = 0;
+  store = createRecoveryStore({ stateDir, fsImpl });
+  await store.init();
+  assert.equal(store.getJob(job.id).id, job.id);
+  assert.equal(journalReads, 0);
+  assert.equal((await store.appendJobEvent(job.id, input)).seq, original.seq);
+  assert.equal((await store.appendJobEvent(job.id, { ...input, agentSeq: 2 })).seq, original.seq + 1);
+  assert.equal((await store.readJobEvents(job.id)).filter((event) => event.agentSeq === 1).length, 1);
+});
+
 test("recovery store recovers running jobs and partial artifacts after restart", async () => {
   const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "ww-recovery-restart-"));
   let store = createRecoveryStore({ stateDir });

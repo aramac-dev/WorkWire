@@ -10,6 +10,11 @@ const transferProgressSource = await fs.readFile(new URL("../desktop/ww/transfer
 const stylesSource = await fs.readFile(new URL("../desktop/ww/styles.css", import.meta.url), "utf8");
 const mainSource = await fs.readFile(new URL("../desktop/ww-main.mjs", import.meta.url), "utf8");
 
+test("ww desktop exposes a dedicated Linux process identity for host traffic control", () => {
+  assert.match(mainSource, /WW_LINUX_DESKTOP_PROCESS_TITLE = "workwire-desktop"/);
+  assert.match(mainSource, /process\.platform === "linux"/);
+});
+
 test("ww desktop shell exposes the two-pane workspace with a narrow center action rail", () => {
   const dom = new JSDOM(html);
   const { document } = dom.window;
@@ -44,6 +49,8 @@ test("ww desktop shell exposes the two-pane workspace with a narrow center actio
   assert.ok(document.getElementById("select-remote-only"));
   assert.ok(document.getElementById("select-different"));
   assert.ok(document.getElementById("window-close"));
+  assert.ok(document.getElementById("hard-stop-link"));
+  assert.ok(document.getElementById("hard-stop-status"));
   assert.ok(document.getElementById("delete-selection"));
   assert.ok(document.getElementById("restore-deleted"));
   assert.ok(document.getElementById("restore-layer"));
@@ -124,12 +131,10 @@ test("ww renderer keeps dual-pane compare, auto-link, and keyboard behaviors wit
   assert.match(rendererSource, /transfer/);
   assert.match(rendererSource, /No files match this filter/);
   assert.match(rendererSource, /Drop files into this WorkWire folder/);
-  assert.match(rendererSource, /WW couldn't reach the other PC right now\./);
+  assert.match(rendererSource, /WorkWire couldn't reach the other PC right now\./);
   assert.doesNotMatch(rendererSource, /Find Again/);
   assert.match(rendererSource, /transfer-panel-visible/);
   assert.match(rendererSource, /getTransferProgress/);
-  assert.match(rendererSource, /function formatSelectionSummary/);
-  assert.match(rendererSource, /symbolic link/);
   assert.match(rendererSource, /aria-valuetext/);
   assert.match(transferProgressSource, /processedBytes/);
   assert.match(transferProgressSource, /processedFiles/);
@@ -141,6 +146,7 @@ test("ww renderer keeps dual-pane compare, auto-link, and keyboard behaviors wit
   assert.match(rendererSource, /api\(\)\.listDeletedItems\(/);
   assert.match(rendererSource, /api\(\)\.restoreDeletedItem\(/);
   assert.match(rendererSource, /api\(\)\.closeWindow\(\)/);
+  assert.match(rendererSource, /api\(\)\.hardStopLink\(\)/);
   assert.match(rendererSource, /windowClose\.addEventListener\("pointerdown"/);
   assert.match(rendererSource, /event\.stopImmediatePropagation\(\)/);
   assert.match(rendererSource, /api\(\)\.explorerOpen\(/);
@@ -155,6 +161,10 @@ test("ww renderer keeps dual-pane compare, auto-link, and keyboard behaviors wit
   assert.doesNotMatch(rendererSource, /connectForm/);
   assert.doesNotMatch(rendererSource, /file-name-sub/);
   assert.doesNotMatch(rendererSource, /Searching LAN/);
+  assert.match(mainSource, /handleTrusted\("ww:hard-stop-link"/);
+  assert.match(mainSource, /buildWindowsFileServiceStopArgv/);
+  assert.match(mainSource, /mainWindow\.on\("close"/);
+  assert.match(mainSource, /closeWindowAfterHardStop/);
   assert.doesNotMatch(rendererSource, /Reconnect/);
   assert.doesNotMatch(rendererSource, /refs\.serviceMeta\.textContent = serviceInfo\.rootPath/);
   assert.doesNotMatch(rendererSource, /\$\{saved\.host\}:\$\{saved\.port\}/);
@@ -246,7 +256,6 @@ test("ww stylesheet defines the simplified workspace rail treatments", () => {
   assert.match(stylesSource, /\.restore-drawer/);
   assert.match(stylesSource, /\.rail-panel-transfer-status/);
   assert.match(stylesSource, /\.transfer-current/);
-  assert.match(stylesSource, /overflow-wrap: anywhere/);
   assert.match(stylesSource, /\.progress-indeterminate/);
   assert.match(stylesSource, /prefers-reduced-motion/);
   assert.match(stylesSource, /\.rail-panel-send/);

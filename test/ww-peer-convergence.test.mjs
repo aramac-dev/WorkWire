@@ -27,6 +27,7 @@ test("peer convergence preserves local identity and converges both token directi
     peerRoot: "C:\\Users\\Sakura\\WorkWire",
   });
   assert.equal(next.service.machineId, "local_machine_1234");
+  assert.equal(next.service.port, 4851);
   assert.equal(next.service.token, "new_token_abcdefghijklmnopqrstuvwxyz");
   assert.equal(next.peer.token, next.service.token);
   assert.equal(next.peer.machineId, "remote_machine_5678");
@@ -34,6 +35,22 @@ test("peer convergence preserves local identity and converges both token directi
   assert.equal(next.ui.remotePath, "C:\\Users\\Sakura\\WorkWire");
   assert.equal(next.recentPeers[0].machineId, "remote_machine_5678");
   assert.equal(current.service.token, "old-token-old-token-old-token");
+});
+
+test("peer convergence repairs an ephemeral local service port", () => {
+  const next = buildConvergedPeerConfig({
+    ...current,
+    service: { ...current.service, port: 62998 },
+  }, {
+    token: "new_token_abcdefghijklmnopqrstuvwxyz",
+    expectedServiceId: "local_machine_1234",
+    serviceName: "Sakura",
+    peerLabel: "HINOKI",
+    peerHost: "192.168.8.104",
+    peerMachineId: "remote_machine_5678",
+    peerRoot: "/home/hinoki/WorkWire",
+  });
+  assert.equal(next.service.port, 4851);
 });
 
 test("peer convergence refuses an ambiguous config namespace", () => {

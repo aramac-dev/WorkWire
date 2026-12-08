@@ -126,6 +126,48 @@ test("desktop recovery manager preserves exact argv, shell, force, and selected 
   }
 });
 
+test("desktop recovery manager waits for an exact exec job and rejects failed completion", async () => {
+  const submitted = [];
+  let polls = 0;
+  const agent = { agentId: "wwra_windows", hostname: "Sakura", platform: "win32", state: "online" };
+  const client = {
+    async connect() { return { protocol: 1, port: 4852, boot: { port: 4853 } }; },
+    async getInfo() { return { protocol: 1, port: 4852, boot: { port: 4853 } }; },
+    async listAgents() { return [agent]; },
+    async listCases() { return []; },
+    async listPlaybooks() { return []; },
+    async createJob(input) {
+      submitted.push(input);
+      return { id: "wwj_hard_stop", caseId: "", state: "queued" };
+    },
+    async getJob() {
+      polls += 1;
+      return { job: polls < 2 ? { id: "wwj_hard_stop", state: "running" } : { id: "wwj_hard_stop", state: "succeeded" } };
+    },
+  };
+  const manager = createDesktopRecoveryManager({
+    loadConfigImpl: async () => ({ port: 4852, token: "", pxe: {}, stateDir: "/tmp/recovery-hard-stop-test" }),
+    createClientImpl: () => client,
+    createControllerImpl: () => { throw new Error("controller should not start"); },
+    createBootManagerImpl: bootManagerStub,
+    refreshIntervalMs: 60_000,
+  });
+  try {
+    await manager.start();
+    const result = await manager.execAndWait({
+      agentId: agent.agentId,
+      argv: ["powershell.exe", "-NoProfile"],
+      force: true,
+      waitTimeoutMs: 2_000,
+    });
+    assert.equal(result.state, "succeeded");
+    assert.equal(polls, 2);
+    assert.equal(submitted[0].steps[0].params.argv[0], "powershell.exe");
+  } finally {
+    await manager.stop();
+  }
+});
+
 test("desktop recovery manager honors the configured fleet controller without local fallback", async () => {
   const requestedUrls = [];
   let embeddedStarts = 0;

@@ -68,6 +68,21 @@ limits. Job state transitions remain individually durable. This prevents a
 fleet of sub-second Windows agents from building an NTFS `fsync` queue while
 preserving restart-safe state.
 
+Agent connection and inventory events are copied to cases with running work or
+unsettled jobs. The agent session journal keeps the full connection history.
+Continuity boot and inventory ingestion runs after the corresponding protocol
+reply. On 2026-11-26 a controller with over 23,000 historical cases received
+Sakura's hello and timed the agent out while processing historical case events
+and opening the Continuity index. After this change, the same controller state
+accepted Sakura and completed the wired Minibot internet check.
+
+The controller restores case, job and artifact metadata before listening.
+It validates and indexes each retained event journal when read or first
+needed for mutation, preserving numbering and replay deduplication. A live
+local controller keeps exclusive store ownership regardless of lock age.
+On 2026-11-27 the old startup read over 5 GB before listening, long enough
+for a second launch to mistake the first controller's lock for a stale one.
+
 JSONL journal readers distinguish an in-progress append from corruption. Only
 a malformed final record whose snapshot lacks its terminating newline is
 retried, for at most 20 reads over roughly 100 ms. A malformed completed record
@@ -105,6 +120,88 @@ export WW_CONFIG_DIR=/home/hinoki/WorkWire/.workwire/config
 The user unit `workwire-ww.service` uses this namespace. A command that silently
 loads `~/.config/workwire/ww-config.json` is inspecting a different development
 profile and is invalid fleet evidence.
+
+## Agent-safe HINOKI service operation
+
+Read this section before diagnosing a process or network problem on HINOKI.
+The normal WorkWire file service is a Node process running `ww.mjs serve`; its
+process name, its authenticated peer connections, and listeners on TCP 4851,
+4852, 4853 and UDP 9001, 9002 are not evidence of a rogue process. The root
+recovery agent and the recovery PXE/proxyDHCP service are also intentional
+WorkWire services. The PXE service changes LAN recovery behavior, so it is not
+an internet-troubleshooting switch.
+
+Start with read-only evidence in the managed namespace:
+
+```bash
+export WW_PORTAL_PATH=/home/hinoki/WorkWire
+export WW_HOME_DIR=/home/hinoki/WorkWire/.workwire
+export WW_CONFIG_DIR=/home/hinoki/WorkWire/.workwire/config
+
+systemctl --user show workwire-ww.service \
+  -p ActiveState -p SubState -p MainPID -p NRestarts -p UnitFileState
+systemctl --user status workwire-ww.service --no-pager -n 80
+journalctl --user -u workwire-ww.service --no-pager -n 120
+systemctl show workwire-recovery-agent.service \
+  -p ActiveState -p SubState -p MainPID -p NRestarts -p UnitFileState
+systemctl show workwire-recovery-pxe.service \
+  -p ActiveState -p SubState -p MainPID -p NRestarts -p UnitFileState
+ps -eo pid,ppid,pcpu,pmem,etime,args --sort=-pcpu | head -40
+ss -H -ltnup | grep -E ':(4851|4852|4853|9001|9002)\b'
+```
+
+Do not use `pkill node`, broad process-name matching, `killall`,
+`systemctl disable --now`, `systemctl mask --runtime --now`, or a unit-file
+rename such as `workwire-ww.service.disabled` as a first response. Those
+actions can terminate unrelated agents, remove WorkWire's boot recovery, or
+create a second failure while hiding the cause. In particular, never leave a
+`/run/user/1000/systemd/user/workwire-ww.service -> /dev/null` mask behind.
+Never launch a second `node ww.mjs serve` while the managed user unit is
+active; use the existing unit or an isolated test root and ports.
+
+The mirror is a permanent authenticated update channel. It scans the portal
+and the paired peer, so a large portal can make mirror work visible in CPU
+samples. Steady-state no-op cycles reuse their two observations and back off
+to a 5-second scan; post-write verification scans are reserved for cycles that
+actually mutate files, which retain the 1.5-second active cadence. If CPU is
+high, capture the evidence above and inspect the WorkWire log and mirror status
+before changing service state. Do not delete, reset, checkout, or stage the
+portal to make the symptom disappear.
+
+The managed file service normally advertises `internetHeadroom: true` and a
+24 MiB/s `transferRateBytesPerSecond`. One aggregate governor per direction
+covers manual, batch, and mirror data. When diagnosing internet starvation,
+prove this live capability on both peers and test foreground traffic during a
+direct LAN transfer; do not disable recovery/PXE, route file data through the
+controller, or assume independent per-file limits protect the link.
+
+The managed checkout is a live release input, not an agent scratch directory.
+Do not run broad refactors, generated-artifact builds, package installs, or
+experimental edits directly in `/home/hinoki/WorkWire` while the managed
+service is running. Use an isolated checkout/test root for ordinary agent
+work. Deliberate WorkWire source changes may be mirrored and, after both PCs
+settle, may cause the release activator to restart `ww serve`; that is a
+release action and must be observed as one planned event, not mistaken for
+permission to launch another server or disable the existing one. Rebuild and
+converge only when the source is intentionally ready.
+
+When a restart is genuinely required by a source or pairing change, restart
+the managed unit and preserve its enablement:
+
+```bash
+systemctl --user restart workwire-ww.service
+systemctl --user show workwire-ww.service \
+  -p ActiveState -p SubState -p MainPID -p NRestarts -p UnitFileState
+```
+
+Then verify the new PID remains running, the expected listeners return, and
+the journal reports the expected portal root. `NRestarts` may increment once
+for the deliberate release-activator handoff (the service exits with its
+coordinated activation status); an unexplained repeated climb is a fault and
+must be correlated with the journal before any containment.
+Do not stop the root recovery agent or PXE service to fix a user-service CPU
+problem. Stop either root service only when the operator has explicitly placed
+that recovery function out of scope and the LAN/recovery effect is understood.
 
 ## Autonomous state machine
 

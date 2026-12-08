@@ -75,6 +75,6 @@ test("ww compatibility reports protocol and app version mismatches with installe
 
   assert.equal(appMismatch?.code, "ERR_WW_APP_VERSION_MISMATCH");
   assert.equal(appMismatch?.status, 409);
-  assert.match(appMismatch?.message || "", /running WW 0\.2\.0/);
-  assert.match(appMismatch?.message || "", /running WW 0\.1\.0/);
+  assert.match(appMismatch?.message || "", /running WorkWire 0\.2\.0/);
+  assert.match(appMismatch?.message || "", /running WorkWire 0\.1\.0/);
 });

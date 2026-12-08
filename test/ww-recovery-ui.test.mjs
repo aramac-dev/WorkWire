@@ -17,6 +17,7 @@ test("Recovery workspace contract keeps networking in trusted IPC and exposes th
   ]) assert.match(html, new RegExp(`id=["']${id}["']`));
   assert.match(html, /connect-src 'none'/);
   assert.match(preload, /recovery:\s*Object\.freeze/);
+  assert.match(preload, /hardStopLink:/);
   for (const method of ["exec", "shell", "runCase", "stopCase", "cancelJob", "retryJob", "upload", "download", "wake", "pxeStart", "pxeStop"]) {
     assert.match(preload, new RegExp(`${method}:`));
   }

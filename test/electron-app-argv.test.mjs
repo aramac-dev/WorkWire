@@ -17,7 +17,7 @@ test("extractElectronAppArgv drops the dev app path argument", () => {
 test("extractElectronAppArgv keeps packaged flags intact", () => {
   assert.deepEqual(
     extractElectronAppArgv([
-      "/opt/WorkWire/ww",
+      "/opt/WorkWire/workwire",
       "--peer",
       "box:4851",
     ]),
@@ -28,7 +28,7 @@ test("extractElectronAppArgv keeps packaged flags intact", () => {
 test("extractElectronAppArgv keeps packaged subcommands intact", () => {
   assert.deepEqual(
     extractElectronAppArgv([
-      "/opt/WorkWire/ww",
+      "/opt/WorkWire/workwire",
       "serve",
       "--port",
       "4851",

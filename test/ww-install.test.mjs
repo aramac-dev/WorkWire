@@ -36,13 +36,14 @@ test("ww installer creates WorkWire and a visible launcher for a fresh Linux hom
   assert.equal(portalStat.isDirectory(), true);
 
   const canonicalLauncherPath = path.join(repoDir, "scripts", "launch-workwire.sh");
+  const canonicalCliPath = path.join(repoDir, "scripts", "ww");
   assert.equal(
     await fs.readlink(path.join(homeDir, ".local", "bin", "workwire")),
     canonicalLauncherPath,
   );
   assert.equal(
     await fs.readlink(path.join(homeDir, ".local", "bin", "ww")),
-    canonicalLauncherPath,
+    canonicalCliPath,
   );
   const launchedHelp = await execFileAsync(path.join(homeDir, ".local", "bin", "ww"), ["--help"], {
     env: {

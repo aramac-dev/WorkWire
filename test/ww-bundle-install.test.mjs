@@ -21,7 +21,7 @@ async function createBundleFixture(tempRoot) {
   await fs.mkdir(bundleDir, { recursive: true });
   await fs.copyFile(bundleInstallerSourcePath, path.join(bundleDir, "install-ww.sh"));
   await writeExecutable(
-    path.join(bundleDir, "ww"),
+    path.join(bundleDir, "workwire"),
     "#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n",
   );
   await fs.writeFile(path.join(bundleDir, "icon.png"), "fixture", "utf8");
@@ -78,10 +78,10 @@ exit 0
 
     assert.equal((await fs.stat(portalPath)).isDirectory(), true);
     assert.match(await fs.readFile(path.join(homeDir, ".local", "bin", "ww"), "utf8"), /export WW_PORTAL_PATH=.*\/\.local\/opt\/workwire\/app/);
-    assert.match(await fs.readFile(path.join(homeDir, ".local", "bin", "ww"), "utf8"), /exec .*\/\.local\/opt\/workwire\/ww "\$@"/);
+    assert.match(await fs.readFile(path.join(homeDir, ".local", "bin", "ww"), "utf8"), /exec .*\/\.local\/opt\/workwire\/workwire "\$@"/);
     assert.match(await fs.readFile(path.join(homeDir, ".local", "bin", "workwire"), "utf8"), /export WW_CONFIG_DIR=/);
     assert.match(await fs.readFile(desktopEntryPath, "utf8"), /\nName=WorkWire\n/);
-    assert.match(await fs.readFile(desktopEntryPath, "utf8"), /\nExec=.*\/\.local\/bin\/ww %U\n/);
+    assert.match(await fs.readFile(desktopEntryPath, "utf8"), /\nExec=.*\/\.local\/bin\/workwire %U\n/);
     assert.match(await fs.readFile(unitPath, "utf8"), /\nExecStart=.*\/\.local\/bin\/ww serve\n/);
     assert.match(await fs.readFile(unitPath, "utf8"), /\nUMask=0077\n/);
 

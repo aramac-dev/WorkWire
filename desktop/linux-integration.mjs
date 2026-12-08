@@ -6,7 +6,7 @@ export const WORKWIRE_APP_NAME = "WorkWire";
 // This must match the basename of workwire.desktop. GNOME/Wayland associates
 // windows with pinned launchers by desktop app ID, not by the display name.
 export const WORKWIRE_WINDOW_CLASS = "workwire";
-export const WORKWIRE_APP_COMMENT = "Local two-machine file desk for the WorkWire portal.";
+export const WORKWIRE_APP_COMMENT = "WorkWire desktop app for your linked machines.";
 export const LINUX_WW_DESKTOP_ENTRY_NAME = "workwire.desktop";
 export const LINUX_WW_SERVICE_UNIT_NAME = "workwire-ww.service";
 export const WORKWIRE_LAUNCHER_RELATIVE_PATH = path.posix.join("scripts", "launch-workwire.sh");
@@ -35,7 +35,7 @@ export function configureWwElectronAppIdentity(electronApp, {
   }
 
   env.CHROME_DESKTOP ||= desktopEntryName;
-  // Keep Electron's Chromium profile separate from WW's lowercase
+  // Keep Electron's Chromium profile separate from WorkWire's lowercase
   // ~/.config/workwire application/config directory.
   const userDataPath = path.posix.join(electronApp.getPath("appData"), appName);
   electronApp.setDesktopName(desktopEntryName);

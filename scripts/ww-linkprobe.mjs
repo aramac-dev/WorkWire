@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ww-linkprobe.mjs — classify and journal why the HINOKI<->peer WW link is (or
+// ww-linkprobe.mjs — classify and journal why the HINOKI<->peer WorkWire link is (or
 // is not) up, the instant it happens. See docs/linkfail.md for the why.
 //
 // The desktop app and the mirror both collapse every distinct failure
@@ -46,7 +46,7 @@ const CAUSES = {
   CONFIG_INCOMPLETE: "peer config is missing host/token",
   CONFIG_CROSSWIRED: "peer.token equals own service.token (pairing bug)",
   PEER_UNREACHABLE: "peer not reachable on the LAN (asleep / off / moved IP)",
-  SERVICE_DOWN: "peer reachable but WW service/port is dead (crash / node_modules drift)",
+  SERVICE_DOWN: "peer reachable but WorkWire service/port is dead (crash / node_modules drift)",
   VERSION_DRIFT: "peer runs a different WorkWire build (app/protocol/update)",
   TRUST_MISMATCH: "peer advertises a different trust id",
   PEER_IDENTITY_MISMATCH: "responder machineId != pinned peer machineId",
@@ -404,7 +404,7 @@ function printSummary(out = process.stdout) {
   for (const r of records) hist.set(r.cause, (hist.get(r.cause) || 0) + 1);
   const rows = [...hist.entries()].sort((a, b) => b[1] - a[1]);
 
-  out.write(`WW link-failure journal — ${records.length} probes, ${first.ts} .. ${last.ts}\n`);
+  out.write(`WorkWire link-failure journal — ${records.length} probes, ${first.ts} .. ${last.ts}\n`);
   out.write(`  Last known good : ${lastOk ? `${lastOk.ts} (${humanAge(lastOk.ts)})` : "NEVER in journal"}\n`);
   out.write(`  Current state   : ${last.result === "LINK_OK" ? "LINK_OK" : `DOWN — ${last.cause}`} (${humanAge(last.ts)})\n`);
   if (failStreak > 0 && last.result !== "LINK_OK") out.write(`  Failure streak  : ${failStreak} consecutive\n`);

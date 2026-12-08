@@ -3,7 +3,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SOURCE_PATH="$SCRIPT_DIR/ww"
+SOURCE_PATH="$SCRIPT_DIR/workwire"
 ICON_PATH="$SCRIPT_DIR/icon.png"
 if [[ -n "${WW_INSTALL_ROOT:-}" ]]; then
   INSTALL_ROOT="${WW_INSTALL_ROOT}"
@@ -104,9 +104,9 @@ write_desktop_entry() {
 Version=1.0
 Type=Application
 Name=WorkWire
-Comment=Local two-machine file desk for the WorkWire portal.
-Exec=${BIN_DIR}/ww %U
-TryExec=${BIN_DIR}/ww
+Comment=WorkWire desktop app for your linked machines.
+Exec=${BIN_DIR}/workwire %U
+TryExec=${BIN_DIR}/workwire
 Path=${INSTALL_ROOT}
 Icon=${INSTALL_ROOT}/icon.png
 Terminal=false
@@ -136,7 +136,7 @@ write_launcher_wrapper() {
     "$WW_RUNTIME_HOME" \
     "$WW_CONFIG_DIR" \
     "$PORTAL_PATH" \
-    "${INSTALL_ROOT}/ww" > "$launcher_path"
+    "${INSTALL_ROOT}/workwire" > "$launcher_path"
   chmod 755 "$launcher_path" || return 1
 }
 
@@ -173,7 +173,7 @@ install_systemd_user_service() {
   else
     systemctl --user start workwire-ww.service || return 1
   fi
-  printf 'Installed WW autostart unit at %s\n' "$SYSTEMD_USER_UNIT_PATH"
+  printf 'Installed WorkWire autostart unit at %s\n' "$SYSTEMD_USER_UNIT_PATH"
 }
 
 write_fallback_supervisor() {
@@ -233,7 +233,7 @@ trap cleanup EXIT
 assert_safe_install_root
 
 if [[ ! -x "$SOURCE_PATH" ]]; then
-  printf 'This installer expects an extracted WorkWire Linux bundle with a self-contained ./ww executable.\n' >&2
+  printf 'This installer expects an extracted WorkWire Linux bundle with a self-contained ./workwire executable.\n' >&2
   exit 1
 fi
 
@@ -244,7 +244,7 @@ fi
 mkdir -p "$INSTALL_PARENT_DIR"
 STAGED_INSTALL_ROOT="$(mktemp -d "${INSTALL_PARENT_DIR}/.workwire-install.XXXXXX")"
 cp -a -- "$SCRIPT_DIR/." "$STAGED_INSTALL_ROOT/"
-chmod +x "$STAGED_INSTALL_ROOT/ww" "$STAGED_INSTALL_ROOT/install-ww.sh" || true
+chmod +x "$STAGED_INSTALL_ROOT/workwire" "$STAGED_INSTALL_ROOT/install-ww.sh" || true
 
 if [[ -e "$INSTALL_ROOT" || -L "$INSTALL_ROOT" ]]; then
   BACKUP_CONTAINER="$(mktemp -d "${INSTALL_PARENT_DIR}/.workwire-rollback.XXXXXX")"
@@ -278,11 +278,11 @@ fi
 
 printf 'Installed WorkWire to %s\n' "$INSTALL_ROOT"
 printf 'Installed launchers at %s/{workwire,ww}\n' "$BIN_DIR"
-printf 'Ensured WW portal at %s\n' "$PORTAL_PATH"
+printf 'Ensured WorkWire portal at %s\n' "$PORTAL_PATH"
 if [[ -f "$DESKTOP_PATH" ]]; then
   printf 'Installed WorkWire desktop entry at %s\n' "$DESKTOP_PATH"
 fi
-printf 'Shared WW log file: %s\n' "$LOG_PATH"
+printf 'Shared WorkWire log file: %s\n' "$LOG_PATH"
 if [[ ":${PATH}:" != *":${BIN_DIR}:"* ]]; then
   printf 'Warning: %s is not currently on PATH in this shell.\n' "$BIN_DIR"
 fi

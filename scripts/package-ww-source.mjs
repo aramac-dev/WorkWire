@@ -20,6 +20,27 @@ const stageDir = path.join(temporaryRoot, "source");
 const temporaryArchivePath = path.join(temporaryRoot, "ww-source.tar.gz");
 const nextArchivePath = path.join(artifactsDir, `.ww-source.tar.gz.${process.pid}.next`);
 const manifestName = ".workwire-deploy-manifest.json";
+const sourceTopLevelAllowlist = new Set([
+  ".agents",
+  ".gitignore",
+  manifestName,
+  "AGENTS.md",
+  "README.md",
+  "LICENSE",
+  "desktop",
+  "docs",
+  "electron-builder.linux.json",
+  "handoff",
+  "lib",
+  "package-lock.json",
+  "package.json",
+  "performance-results",
+  "recovery",
+  "scripts",
+  "test",
+  "windows",
+  "ww.mjs",
+]);
 
 function safeRelative(value) {
   const normalized = String(value || "").replaceAll("\\", "/").replace(/^\.\//u, "");
@@ -34,6 +55,7 @@ async function listSourceFiles() {
     "ls-files", "-z", "--cached", "--others", "--exclude-standard",
   ], { cwd: repoRoot, encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
   const candidates = [...new Set(stdout.toString("utf8").split("\0").filter(Boolean).map(safeRelative))]
+    .filter((relative) => sourceTopLevelAllowlist.has(relative.split("/")[0]))
     .filter((relative) => !relative.split("/").some(isWwMirrorConflictBasename))
     .sort((left, right) => left.localeCompare(right));
   const files = [];

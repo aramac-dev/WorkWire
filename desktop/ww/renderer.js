@@ -63,6 +63,8 @@ const refs = {
   selectVisible: document.getElementById("select-visible"),
   clearSelection: document.getElementById("clear-selection"),
   deleteSelection: document.getElementById("delete-selection"),
+  hardStopLink: document.getElementById("hard-stop-link"),
+  hardStopStatus: document.getElementById("hard-stop-status"),
   restoreDeleted: document.getElementById("restore-deleted"),
   toggleActivePane: document.getElementById("toggle-active-pane"),
   compareLocalOnly: document.getElementById("compare-local-only"),
@@ -130,6 +132,9 @@ const uiState = {
   inlineMessage: null,
   deleteArmed: false,
   deleteDisarmTimer: null,
+  hardStopArmed: false,
+  hardStopDisarmTimer: null,
+  hardStopBusy: false,
   transferHideTimer: null,
   transferDismissedId: null,
 };
@@ -712,20 +717,6 @@ function selectedEntryStats(side) {
   };
 }
 
-function formatSelectionSummary(selection) {
-  const kinds = [
-    selection.directories > 0
-      ? `${selection.directories} folder${selection.directories === 1 ? "" : "s"}`
-      : "",
-    selection.files > 0
-      ? `${selection.files} file${selection.files === 1 ? "" : "s"}`
-      : "",
-  ].filter(Boolean);
-  return kinds.length > 0
-    ? `${kinds.join(" + ")} selected`
-    : `${selection.count} item${selection.count === 1 ? "" : "s"} selected`;
-}
-
 function setSelection(side, paths = []) {
   uiState.selections[side] = new Set(paths);
   renderPane(side);
@@ -782,7 +773,7 @@ function formatUserFacingError(error) {
     || lower.includes("https://")
     || /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(message)
   ) {
-    return "WW couldn't reach the other PC right now.";
+    return "WorkWire couldn't reach the other PC right now.";
   }
 
   return message;
@@ -797,7 +788,7 @@ function emptyPaneMessage(side, pane, filteredEntries) {
     if (side === "remote") {
       return remoteConnected()
         ? "Other PC is connected, but its files are not available right now."
-        : "WW will link the other PC automatically when it is available.";
+        : "WorkWire will link the other PC automatically when it is available.";
     }
     return "The local WorkWire folder is not available.";
   }
@@ -927,7 +918,7 @@ function renderPane(side) {
       : `${totalEntries} item${totalEntries === 1 ? "" : "s"}${pane?.listing?.parentPath ? "" : " · root"}`;
   }
   selectionMetaElement.textContent = selection.count > 0
-    ? `${formatSelectionSummary(selection)} · ${entries.length}/${totalEntries} shown · ${formatBytes(selection.bytes)}`
+    ? `${selection.count} selected · ${entries.length}/${totalEntries} shown · ${formatBytes(selection.bytes)}`
     : `${entries.length}/${totalEntries} shown`;
 
   renderSearchDrawer(side);
@@ -1024,7 +1015,6 @@ function transferPanelState(operation = {}) {
 function transferTitle(operation = {}) {
   if (operation.stage === "error") return "Transfer failed";
   if (operation.stage === "complete") {
-    if (Number(operation.skippedLinks) > 0) return "Completed with skips";
     return operation.kind === "move" ? "Move complete" : "All done";
   }
   if (operation.stage === "starting" || operation.stage === "planning") {
@@ -1043,13 +1033,6 @@ function transferCurrentText(operation, progress) {
     return formatUserFacingError(new Error(operation.error || "Transfer failed."));
   }
   if (operation.stage === "complete") {
-    if (progress.skippedLinks > 0) {
-      const linkLabel = `${progress.skippedLinks} symbolic link${progress.skippedLinks === 1 ? " was" : "s were"}`;
-      if (progress.transferredFiles === 0) {
-        return `No files needed copying. ${linkLabel} skipped for safety.`;
-      }
-      return `Files arrived. ${linkLabel} skipped for safety.`;
-    }
     if (progress.skippedFiles > 0 && progress.transferredFiles === 0) {
       return "Everything selected was already there.";
     }
@@ -1087,10 +1070,8 @@ function renderOperation() {
   const direction = transferDirectionLabel(operation);
   const currentText = transferCurrentText(operation, progress);
   const hasSkippedFiles = progress.skippedFiles > 0;
-  const hasSkippedLinks = progress.skippedLinks > 0;
 
   refs.transferPanel.dataset.state = panelState;
-  refs.transferPanel.dataset.warnings = String(hasSkippedLinks);
   const machineImport = operation.fromSide === "machine" || operation.fromSide === "remote-machine";
   refs.transferPanel.dataset.direction = operation.fromSide === "remote"
     ? "reverse"
@@ -1108,7 +1089,7 @@ function renderOperation() {
 
   if (panelState === "idle") {
     refs.operationMeta.textContent = "No active file transfers.";
-  } else if (hasSkippedFiles || hasSkippedLinks) {
+  } else if (hasSkippedFiles) {
     refs.operationMeta.textContent = `${formatBytes(progress.transferredBytes)} sent`;
   } else if (progress.totalBytes > 0) {
     refs.operationMeta.textContent = `${formatBytes(progress.transferredBytes)} of ${formatBytes(progress.totalBytes)}`;
@@ -1127,12 +1108,10 @@ function renderOperation() {
 
   if (progress.totalFiles > 0) {
     refs.operationFiles.textContent = operation.stage === "complete" || operation.stage === "error"
-      ? `${progress.transferredFiles} sent${progress.skippedFiles > 0 ? ` · ${progress.skippedFiles} files skipped` : ""}${progress.skippedLinks > 0 ? ` · ${progress.skippedLinks} links skipped` : ""}`
+      ? `${progress.transferredFiles} sent${progress.skippedFiles > 0 ? ` · ${progress.skippedFiles} skipped` : ""}`
       : `${Math.min(progress.processedFiles, progress.totalFiles)} of ${progress.totalFiles} files`;
   } else {
-    refs.operationFiles.textContent = operation.active
-      ? "Preparing files…"
-      : progress.skippedLinks > 0 ? `${progress.skippedLinks} links skipped` : "No files";
+    refs.operationFiles.textContent = operation.active ? "Preparing files…" : "No files";
   }
 
   if (operation.active) {
@@ -1198,6 +1177,51 @@ function armDeleteButton() {
     uiState.deleteDisarmTimer = null;
     disarmDeleteButton();
   }, 3000);
+}
+
+function disarmHardStopButton() {
+  if (uiState.hardStopDisarmTimer) {
+    clearTimeout(uiState.hardStopDisarmTimer);
+    uiState.hardStopDisarmTimer = null;
+  }
+  uiState.hardStopArmed = false;
+  refs.hardStopLink.textContent = "Hard stop link";
+}
+
+function armHardStopButton() {
+  uiState.hardStopArmed = true;
+  refs.hardStopLink.textContent = "Confirm hard stop";
+  refs.hardStopLink.classList.add("button-danger");
+  if (uiState.hardStopDisarmTimer) clearTimeout(uiState.hardStopDisarmTimer);
+  uiState.hardStopDisarmTimer = setTimeout(() => {
+    uiState.hardStopDisarmTimer = null;
+    disarmHardStopButton();
+  }, 3000);
+}
+
+async function hardStopLink() {
+  if (uiState.hardStopBusy) return;
+  if (!uiState.snapshot?.peer?.connected) {
+    setInlineMessage("The other PC is not currently linked.", "info");
+    return;
+  }
+  if (!uiState.hardStopArmed) {
+    armHardStopButton();
+    setInlineMessage("Click Confirm hard stop to disable and stop the remote WorkWire host.", "info");
+    return;
+  }
+
+  disarmHardStopButton();
+  uiState.hardStopBusy = true;
+  renderActionRail();
+  try {
+    const result = await runAction(() => api().hardStopLink());
+    if (result?.state) setSnapshot(result.state);
+    setInlineMessage("Remote WorkWire host stopped and disabled.", "info");
+  } finally {
+    uiState.hardStopBusy = false;
+    renderActionRail();
+  }
 }
 
 function explorerEmptyMessage(snapshot, filteredEntries) {
@@ -1456,6 +1480,7 @@ async function fetchExplorerSelection() {
 function renderActionRail() {
   const remoteConnected = Boolean(uiState.snapshot?.peer?.connected);
   const transferActive = Boolean(uiState.snapshot?.operation?.active);
+  const hardStop = uiState.snapshot?.peer?.hardStop || {};
   const activeSelectionSize = currentSelection(uiState.activeSide).size;
   const destinationLabel = uiState.activeSide === "local" ? "Other PC" : "This PC";
   const summary = compareStats();
@@ -1471,6 +1496,16 @@ function renderActionRail() {
   refs.clearSelection.disabled = activeSelectionSize === 0;
   refs.deleteSelection.disabled = activeSelectionSize === 0;
   refs.restoreDeleted.disabled = uiState.activeSide === "remote" && !remoteConnected;
+  refs.hardStopLink.disabled = transferActive || !remoteConnected || hardStop.active || uiState.hardStopBusy;
+  if (hardStop.active || uiState.hardStopBusy) {
+    refs.hardStopStatus.textContent = "Stopping remote host…";
+  } else if (hardStop.error) {
+    refs.hardStopStatus.textContent = "Stop failed; link remains active";
+  } else if (hardStop.at) {
+    refs.hardStopStatus.textContent = "Remote host stopped";
+  } else {
+    refs.hardStopStatus.textContent = "Stops the remote host";
+  }
   if (activeSelectionSize === 0 && uiState.deleteArmed) {
     disarmDeleteButton();
   }
@@ -1522,7 +1557,7 @@ async function transferActiveSelection(move) {
   }
 
   if (!uiState.snapshot?.peer?.connected) {
-    setInlineMessage("WW is still looking for the other PC.", "info");
+    setInlineMessage("WorkWire is still looking for the other PC.", "info");
     return;
   }
 
@@ -1579,6 +1614,7 @@ function bindPaneActions() {
   refs.operationDismiss.addEventListener("click", dismissTransferPanel);
 
   refs.deleteSelection.addEventListener("click", () => void deleteActiveSelection());
+  refs.hardStopLink.addEventListener("click", () => void hardStopLink().catch(() => {}));
   refs.windowClose.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     event.preventDefault();

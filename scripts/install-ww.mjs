@@ -20,9 +20,9 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BASE_DIR = path.resolve(__dirname, "..");
-const COMMAND_LINK_NAMES = Object.freeze([
-  "workwire",
-  "ww",
+const COMMAND_LINKS = Object.freeze([
+  { name: "workwire", target: WORKWIRE_LAUNCHER_RELATIVE_PATH, label: "WorkWire desktop launcher" },
+  { name: "ww", target: path.posix.join("scripts", "ww"), label: "WorkWire agent CLI" },
 ]);
 
 export const WW_INSTALL_HELP_TEXT = `Usage:
@@ -160,15 +160,14 @@ export async function installWwDesktopIntegration({
   for (const targetDir of [path.join(homeDir, ".local", "bin"), path.join(homeDir, "bin")]) {
     await fsp.mkdir(targetDir, { recursive: true });
 
-    for (const linkName of COMMAND_LINK_NAMES) {
-      const linkPath = path.join(targetDir, linkName);
-      await replaceLauncherLink(linkPath, resolvedLaunchScriptPath);
+    for (const commandLink of COMMAND_LINKS) {
+      const linkPath = path.join(targetDir, commandLink.name);
+      const targetPath = commandLink.name === "workwire"
+        ? resolvedLaunchScriptPath
+        : path.join(resolvedBaseDir, commandLink.target);
+      await replaceLauncherLink(linkPath, targetPath);
       commandLinks.push(linkPath);
-      stdout.write(
-        `${linkName === "workwire"
-          ? "Installed WorkWire launcher"
-          : "Installed WW launcher"} at ${linkPath}\n`,
-      );
+      stdout.write(`Installed ${commandLink.label} at ${linkPath}\n`);
     }
 
     if (!pathIncludesDir(env.PATH, targetDir)) {
@@ -204,7 +203,7 @@ export async function installWwDesktopIntegration({
 
     const serviceUnitPath = resolveWwSystemdUserUnitPath({ env, homeDir });
     if (fs.existsSync(serviceUnitPath) && restartSystemdUserService()) {
-      stdout.write(`Restarted ${WW_SYSTEMD_USER_UNIT_NAME} so the background WW service uses the latest launcher.\n`);
+      stdout.write(`Restarted ${WW_SYSTEMD_USER_UNIT_NAME} so the background WorkWire service uses the latest CLI.\n`);
     }
   }
 

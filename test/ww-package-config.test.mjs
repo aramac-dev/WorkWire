@@ -14,7 +14,7 @@ const packageJson = JSON.parse(
 test("ww linux build config packages a dedicated runtime", () => {
   assert.equal(config.appId, "com.hinoki.workwire");
   assert.equal(config.productName, "WorkWire");
-  assert.equal(config.executableName, "ww");
+  assert.equal(config.executableName, "workwire");
   assert.deepEqual(config.electronFuses, {
     runAsNode: false,
     enableCookieEncryption: true,
@@ -33,7 +33,7 @@ test("ww linux build config packages a dedicated runtime", () => {
 });
 
 test("ww npm commands use the standalone launcher layout", () => {
-  assert.equal(packageJson.scripts.start, "bash ./scripts/ww");
+  assert.equal(packageJson.scripts.start, "bash ./scripts/launch-workwire.sh");
   assert.equal(packageJson.scripts.ww, "bash ./scripts/ww");
   assert.equal(packageJson.scripts.serve, "bash ./scripts/ww serve");
   assert.equal(packageJson.scripts.test, "node --test test/*.test.mjs");

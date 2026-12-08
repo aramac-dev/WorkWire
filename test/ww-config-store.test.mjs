@@ -23,6 +23,7 @@ import {
   WW_PORTAL_DIRNAME,
   WW_PORTAL_ENVIRONMENT_DIRNAME,
 } from "../lib/ww-config-store.mjs";
+import { WW_DEFAULT_TRANSFER_RATE_BYTES_PER_SECOND } from "../lib/ww-bandwidth.mjs";
 
 test("ww config defaults are local-first and tokenized", () => {
   const config = buildDefaultWwConfig({
@@ -33,9 +34,28 @@ test("ww config defaults are local-first and tokenized", () => {
   assert.equal(config.ui.localPath, path.join("/home/tester", WW_PORTAL_DIRNAME));
   assert.equal(config.service.name, "alpha-box");
   assert.equal(config.service.rootPath, path.join("/home/tester", WW_PORTAL_DIRNAME));
+  assert.equal(config.service.transferRateBytesPerSecond, WW_DEFAULT_TRANSFER_RATE_BYTES_PER_SECOND);
   assert.match(config.service.machineId, /^[A-Za-z0-9_-]{12,}$/);
   assert.match(config.service.token, /^[A-Za-z0-9_-]{20,}$/);
   assert.equal(config.peer.machineId, "");
+});
+
+test("ww config migrates the legacy 72 MiB/s default without overriding custom rates", () => {
+  const defaults = buildDefaultWwConfig({
+    homeDir: "/home/tester",
+    hostName: "alpha-box",
+  });
+  const migrated = normalizeWwConfig({
+    version: WW_CONFIG_VERSION - 1,
+    service: { transferRateBytesPerSecond: 72 * 1024 * 1024 },
+  }, defaults);
+  const customized = normalizeWwConfig({
+    version: WW_CONFIG_VERSION - 1,
+    service: { transferRateBytesPerSecond: 32 * 1024 * 1024 },
+  }, defaults);
+
+  assert.equal(migrated.service.transferRateBytesPerSecond, WW_DEFAULT_TRANSFER_RATE_BYTES_PER_SECOND);
+  assert.equal(customized.service.transferRateBytesPerSecond, 32 * 1024 * 1024);
 });
 
 test("ww config paths respect explicit standalone env overrides", () => {
@@ -213,6 +233,7 @@ test("ww loadWwConfig normalizes the canonical persisted state", async () => {
     service: {
       host: "127.0.0.1",
       port: 5120,
+      transferRateBytesPerSecond: 24 * 1024 * 1024,
       machineId: "desk-machine",
       token: "desk-token",
       name: "Desk Tower",
@@ -262,6 +283,7 @@ test("ww loadWwConfig normalizes the canonical persisted state", async () => {
     assert.equal(loaded.ui.conflictPolicy, "overwrite");
     assert.equal(loaded.service.host, "127.0.0.1");
     assert.equal(loaded.service.port, 5120);
+    assert.equal(loaded.service.transferRateBytesPerSecond, 24 * 1024 * 1024);
     assert.equal(loaded.service.machineId, "desk-machine");
     assert.equal(loaded.service.token, "desk-token");
     assert.equal(loaded.service.name, "Desk Tower");
@@ -284,6 +306,7 @@ test("ww loadWwConfig normalizes the canonical persisted state", async () => {
       service: {
         host: "127.0.0.1",
         port: 5120,
+        transferRateBytesPerSecond: 24 * 1024 * 1024,
         machineId: "desk-machine",
         token: "desk-token",
         name: "Desk Tower",

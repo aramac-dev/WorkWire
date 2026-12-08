@@ -10,6 +10,14 @@ test("Windows source convergence encodes fleet, clock, task, and exact-source in
   assert.match(source, /extensions = \$extensions/);
   assert.match(source, /RealTimeIsUniversal/);
   assert.match(source, /RepetitionInterval \(New-TimeSpan -Minutes 1\)/);
+  assert.match(source, /Get-LocalUser -Name \$UserName/);
+  assert.match(source, /\$taskUserSid = \[string\]\$localUser\.SID/);
+  assert.match(source, /\$taskUserId = "\{0\}\\\{1\}" -f \$env:COMPUTERNAME, \$localUser\.Name/);
+  assert.match(source, /New-ScheduledTaskTrigger -AtLogOn -User \$taskUserId/);
+  assert.match(source, /New-ScheduledTaskPrincipal -UserId \$taskUserId/);
+  assert.match(source, /"--service-port", "4851"/);
+  assert.match(source, /Stop-ScheduledTask -TaskName \$taskName/);
+  assert.match(source, /Get-CimInstance Win32_Process/);
   assert.match(source, /Wait-ForFileService/);
   assert.match(source, /WorkWire LAN Beacon/);
   assert.match(source, /-Protocol UDP -LocalPort 9001-9002 -Profile Any/);
@@ -34,13 +42,13 @@ test("Windows cmd.exe service launch preserves the shared terminal grammar", asy
   assert.match(windowsSource, /\$consoleTitle/);
   assert.match(windowsSource, /"\{2\}" serve/);
   for (const line of [
-    "WW service ready for",
+    "WorkWire service ready for",
     "Config:",
     "Portal:",
   ]) {
     assert.match(launcherSource, new RegExp(line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
-  assert.match(serviceSource, /WW service listening on/);
+  assert.match(serviceSource, /WorkWire service listening on/);
 });
 
 test("Windows recovery-agent installer delegates its staged swap to an independent SYSTEM task", async () => {

@@ -41,12 +41,17 @@ import {
   sanitiseWwTerminalText,
 } from "./lib/ww-terminal.mjs";
 import {
+  normalizeTransferRate,
+  WW_MEBIBYTE,
+} from "./lib/ww-bandwidth.mjs";
+import {
   buildLinuxLaunchEnv,
   ensureLinuxWwDesktopEntry,
   LINUX_WW_DESKTOP_ENTRY_NAME,
 } from "./desktop/linux-integration.mjs";
 
 export const WW_PAIRING_PROFILE_KIND = "workwire-pairing-v1";
+export const WW_LINUX_SERVICE_PROCESS_TITLE = "workwire-ww";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,6 +62,15 @@ const WW_LOCAL_SERVICE_HOST_CANDIDATES = [
   "localhost",
   "::1",
 ];
+
+export function setWwServiceProcessIdentity({
+  platform = process.platform,
+  processImpl = process,
+} = {}) {
+  if (platform !== "linux") return "";
+  processImpl.title = WW_LINUX_SERVICE_PROCESS_TITLE;
+  return WW_LINUX_SERVICE_PROCESS_TITLE;
+}
 
 export const WW_HELP_TEXT = `Usage:
   ww
@@ -71,10 +85,10 @@ Quick Start:
 
 Commands:
   ww                 Launch the WorkWire desktop app.
-  ww serve           Run the WW background service for headless auto-linking.
+  ww serve           Run the WorkWire background service for headless auto-linking.
   ww pair <file>      Pair this installation using a trusted WorkWire pairing file.
   ww recovery         Open the root-capable LAN recovery command surface.
-  ww --help          Print the public WW help.
+  ww --help          Print the public WorkWire help.
   ww --help --engineering
                      Print engineering-only WorkWire commands and flags.
 
@@ -87,7 +101,7 @@ export const WW_ENGINEERING_HELP_TEXT = `Usage:
   ww
   ww --local <path> --peer <host[:port]> --remote-path <path>
   ww --remote <host[:port]:path>
-  ww serve [--host <host>] [--port <port>] [--token <token>] [--name <label>]
+  ww serve [--host <host>] [--port <port>] [--token <token>] [--name <label>] [--transfer-rate-mibps <MiB/s>]
   ww connect <host[:port]> [--token <token>] [--name <label>] [--remote-path <path>]
   ww pair <pairing-file>
   ww config
@@ -97,20 +111,21 @@ export const WW_ENGINEERING_HELP_TEXT = `Usage:
 
 Commands:
   ww                 Launch the WorkWire desktop app.
-  ww serve           Run the WW LAN filesystem service without the desktop UI.
+  ww serve           Run the WorkWire LAN filesystem service without the desktop UI.
   ww connect         Save the default peer connection in ${WW_CONFIG_PATH}.
   ww pair            Apply a shared pairing profile without replacing this PC's machine identity.
-  ww config          Print the active WW config and config path.
+  ww config          Print the active WorkWire config and config path.
   ww recovery        Control recovery agents, jobs, disks, PXE, and artifacts.
 
 Desktop options:
   --local <path>         Initial local subfolder inside ${WW_PORTAL_DIRNAME}.
-  --peer <host[:port]>   Remote WW peer host or host:port.
+  --peer <host[:port]>   Remote WorkWire peer host or host:port.
   --remote-path <path>   Initial remote subfolder inside ${WW_PORTAL_DIRNAME}.
   --remote <peer:path>   Combined remote peer and portal subpath.
   --token <token>        Remote peer bearer token.
   --name <label>         Saved peer label.
   --hidden               Start with hidden files visible.
+  --transfer-rate-mibps  Sustained file-plane ceiling; 0 disables internet headroom protection.
 `;
 
 export function parseWwArgv(argv = []) {
@@ -239,10 +254,10 @@ function writeWwLog(output, message = "", { terminalTitle = "" } = {}) {
   }
   output.write(`${rendered}\n`);
   appendWwLogLine(line);
-  // Leave the operator with a live status glyph instead of a frozen panel.
-  // The formatter remains TTY-only, so redirected/service-managed logs stay
-  // byte-for-byte plain and never retain animation timers.
-  formatter?.animate("asterisk", { label: `${formatter.machine} standing by` });
+  // Return to the calm availability motion after each log line. The formatter
+  // remains TTY-only, so redirected/service-managed logs stay byte-for-byte
+  // plain and never retain animation timers.
+  formatter?.animate("idleShimmer", { label: `${formatter.machine} standing by` });
 }
 
 function resolveLocalWwServiceHost(host = "") {
@@ -275,14 +290,14 @@ function buildStaleLocalWwServiceMessage(localService = null) {
     : "";
 
   if (runningRootPath && expectedRootPath && runningRootPath !== expectedRootPath) {
-    return `WW found a local background service using ${runningRootPath}, but this launcher expects ${expectedRootPath}. Restart ${WW_SYSTEMD_USER_UNIT_NAME} or stop the old 'ww serve' process, then relaunch WW.`;
+    return `WorkWire found a local background service using ${runningRootPath}, but this launcher expects ${expectedRootPath}. Restart ${WW_SYSTEMD_USER_UNIT_NAME} or stop the old 'ww serve' process, then relaunch WorkWire.`;
   }
 
   if (runningVersion) {
-    return `WW found a local background service running WW ${runningVersion}, but this launcher is WW ${WW_APP_VERSION}. Restart ${WW_SYSTEMD_USER_UNIT_NAME} or stop the old 'ww serve' process, then relaunch WW.`;
+    return `WorkWire found a local background service running WorkWire ${runningVersion}, but this launcher is WorkWire ${WW_APP_VERSION}. Restart ${WW_SYSTEMD_USER_UNIT_NAME} or stop the old 'ww serve' process, then relaunch WorkWire.`;
   }
 
-  return `WW found a local background service that does not match this launcher. This launcher is WW ${WW_APP_VERSION}. Restart ${WW_SYSTEMD_USER_UNIT_NAME} or stop the old 'ww serve' process, then relaunch WW.`;
+  return `WorkWire found a local background service that does not match this launcher. This launcher is WorkWire ${WW_APP_VERSION}. Restart ${WW_SYSTEMD_USER_UNIT_NAME} or stop the old 'ww serve' process, then relaunch WorkWire.`;
 }
 
 export function restartManagedLocalWwBackgroundService({
@@ -576,6 +591,10 @@ export async function runServeCommand({
   processImpl = process,
   keepAlive = true,
 } = {}) {
+  setWwServiceProcessIdentity({
+    platform: processImpl.platform || process.platform,
+    processImpl,
+  });
   let config = await loadWwConfigImpl();
   const terminalTitle = String(flags.name || config?.service?.name || "SERVICE").trim() || "SERVICE";
   let desktopLaunchPending = false;
@@ -590,7 +609,7 @@ export async function runServeCommand({
   let peerUpdatePromise = Promise.resolve();
   const terminalFormatter = getWwTerminalFormatter(stdout, terminalTitle);
   terminalFormatter?.bindAnimationSignals(processImpl);
-  terminalFormatter?.animate("startup", { label: "WW service starting" });
+  terminalFormatter?.animate("activeThinker", { label: "WorkWire service starting" });
   const serviceLog = (message = "") => writeWwLog(stdout, message, { terminalTitle });
   const peerHasStagedRelease = async (releaseInfo = {}) => {
     const peerMachineId = String(config.peer.machineId || "").trim();
@@ -637,7 +656,7 @@ export async function runServeCommand({
     const peerValue = peerValueIndex === -1 ? "" : String(launchArgs[peerValueIndex + 1] || "").trim();
 
     if (!peerValue) {
-      const error = new Error("WW peer launch request did not include a reachable requester host.");
+      const error = new Error("WorkWire peer launch request did not include a reachable requester host.");
       error.code = "ERR_WW_LAUNCH_REQUEST";
       throw error;
     }
@@ -655,7 +674,7 @@ export async function runServeCommand({
           argv: launchArgs,
         });
         child?.unref?.();
-        appendWwLogLine(`[WW] Requested local WorkWire desk launch for ${peerValue}`);
+        appendWwLogLine(`[WorkWire] Requested local WorkWire desktop launch for ${peerValue}`);
       } catch (error) {
         writeWwLog(stderr, `Unable to launch WorkWire desktop: ${error.message}`, { terminalTitle });
         processImpl.exitCode = 1;
@@ -687,6 +706,12 @@ export async function runServeCommand({
     getTrustedPeerMachineId: () => String(config.peer.machineId || "").trim(),
     getMirrorStatus: () => mirror?.getStatus?.() || null,
     updateBundlePath: path.join(__dirname, "dist", "ww", `ww-linux-${process.arch}.tar.gz`),
+    transferRateBytesPerSecond: flags["transfer-rate-mibps"] === undefined
+      ? config.service.transferRateBytesPerSecond
+      : normalizeTransferRate(
+        Number(flags["transfer-rate-mibps"]) * WW_MEBIBYTE,
+        config.service.transferRateBytesPerSecond,
+      ),
   });
 
   let serviceInfo;
@@ -706,15 +731,13 @@ export async function runServeCommand({
     });
   }
 
-  // createWwService can safely move to an open port if the configured port is
-  // occupied. Persist that effective port before the desktop or peer beacon
-  // uses the service, otherwise the next local attach keeps probing the dead
-  // configured port and appears to hang in the waiting state.
+  // An ephemeral collision fallback is intentionally process-local. Persisting
+  // it strands the Windows service away from the canonical port checked by its
+  // watchdog, creating a destructive restart loop. The live desktop and beacon
+  // already use serviceInfo.port; the next supervised start retries the stable
+  // configured port.
   if (serviceInfo?.port && Number(serviceInfo.port) !== Number(config.service.port)) {
-    config = await updateWwConfig((current) => {
-      current.service.port = serviceInfo.port;
-      return current;
-    });
+    serviceLog(`WorkWire is temporarily serving on ${serviceInfo.port}; configured port ${config.service.port} remains pinned for restart recovery.`);
   }
 
   recoveryCompanionWatchdog = createRecoveryCompanionWatchdogImpl({
@@ -798,7 +821,7 @@ export async function runServeCommand({
           return rememberPeer(current, nextPeer);
         });
         if (refreshedPeer) {
-          serviceLog(`WW refreshed peer route for ${refreshedPeer.label} at ${refreshedPeer.host}:${refreshedPeer.port}`);
+          serviceLog(`WorkWire refreshed peer route for ${refreshedPeer.label} at ${refreshedPeer.host}:${refreshedPeer.port}`);
         }
       });
       return peerUpdatePromise;
@@ -824,7 +847,7 @@ export async function runServeCommand({
   });
   mirror.start();
 
-  serviceLog(`WW service ready for ${serviceInfo.name}`);
+  serviceLog(`WorkWire service ready for ${serviceInfo.name}`);
   serviceLog(`Config: ${WW_CONFIG_PATH}`);
   serviceLog(`Portal: ${serviceInfo.rootPath}`);
   serviceLog(`Portal environment: ${resolveWwPortalEnvironmentRoot(serviceInfo.rootPath)}`);
@@ -904,7 +927,7 @@ export async function runWwConnectCommand({
   const nextConfig = rememberPeer(config, nextPeer);
   await saveWwConfig(nextConfig);
 
-  stdout.write(`Saved WW peer ${nextPeer.host}:${nextPeer.port}\n`);
+  stdout.write(`Saved WorkWire peer ${nextPeer.host}:${nextPeer.port}\n`);
   stdout.write(`Config: ${WW_CONFIG_PATH}\n`);
   return nextConfig;
 }
@@ -986,8 +1009,8 @@ export async function runWwConfigCommand({
       }
     }
   }
-  stdout.write(`WW config path: ${WW_CONFIG_PATH}\n`);
-  stdout.write(`WW log path: ${path.join(path.dirname(WW_CONFIG_PATH), "ww.log")}\n`);
+  stdout.write(`WorkWire config path: ${WW_CONFIG_PATH}\n`);
+  stdout.write(`WorkWire log path: ${path.join(path.dirname(WW_CONFIG_PATH), "ww.log")}\n`);
   stdout.write(`${JSON.stringify(printableConfig, null, 2)}\n`);
   return config;
 }
@@ -1078,7 +1101,7 @@ export async function runWwCli({
         });
       } catch {}
       if (restarted) {
-        stderr.write(`Restarted ${WW_SYSTEMD_USER_UNIT_NAME} to load WW ${WW_APP_VERSION}.\n`);
+        stderr.write(`Restarted ${WW_SYSTEMD_USER_UNIT_NAME} to load WorkWire ${WW_APP_VERSION}.\n`);
         for (let attempt = 0; attempt < 8; attempt += 1) {
           await waitFor(250);
           localService = await resolveLocalServiceImpl({

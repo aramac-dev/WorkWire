@@ -5,10 +5,10 @@ import {
   resolvePackagedWwRuntimeMode,
 } from "../desktop/ww-runtime.mjs";
 
-test("packaged ww desktop launch spec relaunches the self-contained ww executable", () => {
+test("packaged WorkWire desktop launch spec relaunches the self-contained app executable", () => {
   const spec = buildPackagedWwDesktopLaunchSpec({
     argv: ["--local", "/srv/projects"],
-    execPath: "/opt/WorkWire/ww",
+    execPath: "/opt/WorkWire/workwire",
     env: {
       DISPLAY: ":1",
     },
@@ -16,7 +16,7 @@ test("packaged ww desktop launch spec relaunches the self-contained ww executabl
   });
 
   assert.deepEqual(spec, {
-    command: "/opt/WorkWire/ww",
+    command: "/opt/WorkWire/workwire",
     args: ["--local", "/srv/projects"],
     options: {
       env: {

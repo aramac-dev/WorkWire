@@ -111,17 +111,29 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 install -d -m 0755 "$install_root/lib" "$install_root/scripts" "$unit_dropin_dir"
 rm -rf -- "$install_root/lib/recovery"
 copy_tree_without_ww_conflicts "$repo_root/lib/recovery" "$install_root/lib/recovery"
-for module in ww-network.mjs ww-config-store.mjs ww-fs.mjs; do
-  install -m 0644 "$repo_root/lib/$module" "$install_root/lib/$module"
+# Recovery imports shared top-level modules that import others in turn, so
+# install every one rather than a hand-kept list that drifts.
+find "$install_root/lib" -maxdepth 1 -type f -name '*.mjs' -delete
+for module_path in "$repo_root"/lib/*.mjs; do
+  case "$module_path" in *"WW conflict"*) continue ;; esac
+  install -m 0644 "$module_path" "$install_root/lib/$(basename -- "$module_path")"
 done
 install -m 0755 "$repo_root/scripts/run-ww-pxe.mjs" "$install_root/scripts/run-ww-pxe.mjs"
 install -m 0644 "$repo_root/recovery/systemd/workwire-recovery-pxe.service" "$unit_path"
 
-state_dir="/var/lib/workwire/recovery"
-if [[ -n "$operator_user" && "$operator_user" != "root" ]]; then
-  operator_home="$(getent passwd "$operator_user" | cut -d: -f6)"
-  if [[ -n "$operator_home" && "$operator_home" == /* ]]; then
-    state_dir="$operator_home/.config/workwire/recovery"
+# Keep the state directory the unit already uses (or an explicit
+# WW_RECOVERY_STATE_DIR) so a reinstall never moves PXE state elsewhere.
+state_dir="${WW_RECOVERY_STATE_DIR:-}"
+if [[ -z "$state_dir" && -r "$unit_dropin_dir/state.conf" ]]; then
+  state_dir="$(sed -n 's/^Environment=WW_RECOVERY_STATE_DIR=//p' "$unit_dropin_dir/state.conf" | head -n 1)"
+fi
+if [[ -z "$state_dir" ]]; then
+  state_dir="/var/lib/workwire/recovery"
+  if [[ -n "$operator_user" && "$operator_user" != "root" ]]; then
+    operator_home="$(getent passwd "$operator_user" | cut -d: -f6)"
+    if [[ -n "$operator_home" && "$operator_home" == /* ]]; then
+      state_dir="$operator_home/.config/workwire/recovery"
+    fi
   fi
 fi
 install -d -m 0700 "$state_dir"

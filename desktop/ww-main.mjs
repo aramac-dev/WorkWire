@@ -8,11 +8,13 @@ import {
   clipboard,
   dialog,
   ipcMain,
+  Menu,
   nativeImage,
   net,
   protocol,
   session as electronSession,
   shell,
+  Tray,
 } from "electron";
 import {
   APP_PROTOCOL_SCHEME,
@@ -67,12 +69,20 @@ import {
   WW_PORTAL_ENVIRONMENT_DIRNAME,
 } from "../lib/ww-config-store.mjs";
 import {
+  buildWindowsFileServiceStartArgv,
+  buildWindowsFileServiceStopArgv,
+  selectWindowsRecoveryAgent,
+} from "../lib/ww-link-control.mjs";
+import {
   buildPeerLaunchSuppression,
   buildWwLaunchIntent,
   parseWwDesktopFlags,
   peerLaunchSuppressionMatches,
 } from "../lib/ww-launch-intent.mjs";
 import { createDesktopRecoveryManager } from "./ww-recovery-main.mjs";
+
+export const WW_LINUX_DESKTOP_PROCESS_TITLE = "workwire-desktop";
+if (process.platform === "linux") process.title = WW_LINUX_DESKTOP_PROCESS_TITLE;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_BASE_DIR = path.resolve(__dirname, "..");
@@ -137,6 +147,17 @@ let beaconController = null;
 let mirrorController = null;
 let releaseActivator = null;
 let recoveryManager = null;
+let recoveryStartupPromise = null;
+let hardStopPromise = null;
+let hardStopState = {
+  active: false,
+  at: null,
+  agentId: "",
+  error: null,
+};
+let allowWindowClose = false;
+let closeWindowPromise = null;
+let appTray = null;
 const beaconPeerCache = new Map();
 let lastLanSweepAt = 0;
 let localEndpoint = createLocalEndpoint({
@@ -212,7 +233,7 @@ const explorerState = {
   error: null,
 };
 
-function formatErrorMessage(error, fallback = "WW failed.") {
+function formatErrorMessage(error, fallback = "WorkWire failed.") {
   return String(error?.message || fallback);
 }
 
@@ -229,10 +250,10 @@ function logInfo(message) {
   appendLogLine(message);
 }
 
-function reportRuntimeError(error, fallback = "WW failed.") {
+function reportRuntimeError(error, fallback = "WorkWire failed.") {
   const message = formatErrorMessage(error, fallback);
-  console.error(`[WW] ${message}`, error);
-  appendLogLine(`[WW] ERROR ${message}`);
+  console.error(`[WorkWire] ${message}`, error);
+  appendLogLine(`[WorkWire] ERROR ${message}`);
   pushNotification(message, "error");
   pushActivity("Runtime error", message, {
     level: "error",
@@ -575,6 +596,7 @@ function serializeState() {
       info: serializeEndpointInfoForUi(remoteInfo, "remote"),
       connected: Boolean(remoteEndpoint && remoteInfo),
       error: remoteError,
+      hardStop: clone(hardStopState),
     },
     panes: clone(paneState),
     explorer: clone(explorerState),
@@ -677,11 +699,11 @@ function getRecoveryManager() {
 async function startRecoverySubsystem() {
   try {
     await getRecoveryManager().start();
-    logInfo("[WW] Recovery workspace connected.");
+    logInfo("[WorkWire] Recovery workspace connected.");
   } catch (error) {
     // Recovery is deliberately parallel to the file desk. A controller or PXE
     // failure must remain visible without taking down file transfer.
-    logInfo(`[WW] Recovery workspace unavailable: ${formatErrorMessage(error)}`);
+    logInfo(`[WorkWire] Recovery workspace unavailable: ${formatErrorMessage(error)}`);
     sendEvent("recovery", { reason: "startup-error" });
   }
 }
@@ -765,7 +787,7 @@ function scheduleWatchedPaneRefresh(side, delayMs = LOCAL_WATCH_REFRESH_DEBOUNCE
   paneRefreshDebounceTimers[side] = setTimeout(() => {
     paneRefreshDebounceTimers[side] = null;
     void refreshPane(side).catch((error) => {
-      appendLogLine(`[WW] ${side} pane auto-refresh failed: ${formatErrorMessage(error)}`);
+      appendLogLine(`[WorkWire] ${side} pane auto-refresh failed: ${formatErrorMessage(error)}`);
     });
   }, Math.max(40, Number(delayMs) || LOCAL_WATCH_REFRESH_DEBOUNCE_MS));
 }
@@ -783,12 +805,12 @@ function ensureLocalPaneWatcher() {
       scheduleWatchedPaneRefresh("local");
     });
     watcher.on("error", (error) => {
-      appendLogLine(`[WW] Local pane watch failed: ${formatErrorMessage(error)}`);
+      appendLogLine(`[WorkWire] Local pane watch failed: ${formatErrorMessage(error)}`);
       scheduleWatchedPaneRefresh("local", 500);
     });
     paneWatchers.local = watcher;
   } catch (error) {
-    appendLogLine(`[WW] Unable to watch local pane ${watchPath}: ${formatErrorMessage(error)}`);
+    appendLogLine(`[WorkWire] Unable to watch local pane ${watchPath}: ${formatErrorMessage(error)}`);
   }
 }
 
@@ -971,7 +993,7 @@ function scheduleRemoteSyncLoop() {
     }
 
     remoteSyncPromise = refreshPane("remote").catch((error) => {
-      appendLogLine(`[WW] Remote pane refresh failed: ${formatErrorMessage(error)}`);
+      appendLogLine(`[WorkWire] Remote pane refresh failed: ${formatErrorMessage(error)}`);
       return disconnectRemoteForRefreshError(error);
     }).finally(() => {
       remoteSyncPromise = null;
@@ -989,19 +1011,19 @@ function stopRemoteSyncLoop() {
 }
 
 function getWaitingForPeerMessage() {
-  return "WW is looking for the other PC on this LAN. It will link automatically when WW is open there.";
+  return "WorkWire is looking for the other PC on this LAN. It will link automatically when WorkWire is open there.";
 }
 
 function getPeerNotReadyMessage() {
-  return "WW found the other PC, but it is not ready yet. Keep WW open on both PCs and it will finish linking automatically.";
+  return "WorkWire found the other PC, but it is not ready yet. Keep WorkWire open on both PCs and it will finish linking automatically.";
 }
 
 function getPeerVersionMismatchMessage() {
-  return "WW found the other PC, but it needs the same WorkWire build. Reinstall or update WW from the LAN installer and it will relink automatically.";
+  return "WorkWire found the other PC, but it needs the same WorkWire build. Reinstall or update WorkWire from the LAN installer and it will relink automatically.";
 }
 
 function getPeerTrustMismatchMessage() {
-  return "WW found another WorkWire install on this LAN, but it is not the paired Other PC.";
+  return "WorkWire found another installation on this LAN, but it is not the paired Other PC.";
 }
 
 function getFriendlyPeerName(peer = config.peer, info = remoteInfo) {
@@ -1018,12 +1040,12 @@ function buildPeerLinkFailureMessage(error, {
     || errorCode === "ERR_WW_APP_VERSION_UNKNOWN"
     || errorCode === "ERR_WW_APP_VERSION_MISMATCH"
   ) {
-    appendLogLine(`[WW] Peer link blocked by build mismatch: ${formatErrorMessage(error, getPeerVersionMismatchMessage())}`);
+    appendLogLine(`[WorkWire] Peer link blocked by build mismatch: ${formatErrorMessage(error, getPeerVersionMismatchMessage())}`);
     return getPeerVersionMismatchMessage();
   }
 
   if (errorCode === "ERR_UNAUTHORIZED") {
-    appendLogLine(`[WW] Peer link blocked by trust scope: ${formatErrorMessage(error, getPeerTrustMismatchMessage())}`);
+    appendLogLine(`[WorkWire] Peer link blocked by trust scope: ${formatErrorMessage(error, getPeerTrustMismatchMessage())}`);
     return getPeerTrustMismatchMessage();
   }
 
@@ -1104,7 +1126,7 @@ async function attachToExistingLocalService(peer = getAttachedServicePeer(), {
     return serviceInfo;
   } catch (error) {
     serviceInfo = null;
-    serviceError = `WW background service is unavailable: ${formatErrorMessage(
+    serviceError = `WorkWire background service is unavailable: ${formatErrorMessage(
       error,
       "Unable to reach the local WorkWire service.",
     )}`;
@@ -1162,7 +1184,7 @@ async function startLocalService() {
     serviceInfo = await serviceController.start();
     serviceError = null;
     logInfo(
-      `[WW] Local service ready on ${serviceInfo.urls.join(", ")} using ${serviceInfo.rootPath}`,
+      `[WorkWire] Local service ready on ${serviceInfo.urls.join(", ")} using ${serviceInfo.rootPath}`,
     );
     pushActivity("Local service online", serviceInfo.urls.join(" · "), {
       level: "success",
@@ -1191,9 +1213,9 @@ async function startLocalService() {
     mirrorController.start();
   } catch (error) {
     serviceInfo = null;
-    serviceError = String(error?.message || "Unable to start the WW service.");
-    pushNotification(`WW local service failed to start: ${error.message}`, "error");
-    pushActivity("Local service failed", String(error?.message || "Unable to start the WW service."), {
+    serviceError = String(error?.message || "Unable to start the WorkWire service.");
+    pushNotification(`WorkWire local service failed to start: ${error.message}`, "error");
+    pushActivity("Local service failed", String(error?.message || "Unable to start the WorkWire service."), {
       level: "error",
       category: "service",
     });
@@ -1581,6 +1603,102 @@ async function disconnectRemote() {
   return queuePeerStateMutation(() => disconnectRemoteNow());
 }
 
+function resolveRemoteRecoveryAgent() {
+  const recoveryState = getRecoveryManager().getState();
+  return selectWindowsRecoveryAgent(recoveryState.agents, {
+    peerHost: remoteInfo?.host || config.peer.host,
+    peerName: getFriendlyPeerName(config.peer, remoteInfo),
+  });
+}
+
+async function resumeRemoteFileLinkIfNeeded() {
+  const agent = resolveRemoteRecoveryAgent();
+  if (!agent) {
+    return { started: false, reason: "windows-recovery-agent-unavailable" };
+  }
+
+  const job = await getRecoveryManager().execAndWait({
+    agentId: agent.agentId,
+    argv: buildWindowsFileServiceStartArgv(),
+    goal: "Enable and start the linked Windows WorkWire file service",
+    force: true,
+    timeoutMs: 20_000,
+    waitTimeoutMs: 30_000,
+  });
+  return { started: true, agentId: agent.agentId, jobId: job?.id || "" };
+}
+
+async function hardStopRemoteFileLink() {
+  if (!remoteEndpoint || !remoteInfo) {
+    return { stopped: false, reason: "not-connected" };
+  }
+
+  if (hardStopPromise) {
+    return hardStopPromise;
+  }
+
+  hardStopPromise = (async () => {
+    if (recoveryStartupPromise) {
+      await recoveryStartupPromise.catch(() => {});
+    }
+
+    const agent = resolveRemoteRecoveryAgent();
+    if (!agent) {
+      const error = new Error("The Windows recovery agent for the linked PC is not online.");
+      error.code = "ERR_WW_HARD_STOP_AGENT_OFFLINE";
+      throw error;
+    }
+
+    hardStopState = {
+      active: true,
+      at: null,
+      agentId: agent.agentId,
+      error: null,
+    };
+    sendEvent("state");
+
+    const peerName = getFriendlyPeerName(config.peer, remoteInfo);
+    const job = await getRecoveryManager().execAndWait({
+      agentId: agent.agentId,
+      argv: buildWindowsFileServiceStopArgv(),
+      goal: "Disable and stop the linked Windows WorkWire file service",
+      force: true,
+      timeoutMs: 20_000,
+      waitTimeoutMs: 30_000,
+    });
+
+    stopAutoLinkLoop();
+    stopRemoteSyncLoop();
+    setRemoteUnavailable("The linked WorkWire file service is stopped.");
+    hardStopState = {
+      active: false,
+      at: new Date().toISOString(),
+      agentId: agent.agentId,
+      error: null,
+    };
+    pushNotification("The linked WorkWire file service is stopped.", "success");
+    pushActivity("Hard-stopped remote WorkWire link", peerName, {
+      level: "success",
+      category: "peer",
+    });
+    sendEvent("state");
+    return { stopped: true, agentId: agent.agentId, jobId: job?.id || "" };
+  })().catch((error) => {
+    hardStopState = {
+      active: false,
+      at: null,
+      agentId: hardStopState.agentId,
+      error: { code: String(error.code || "ERR_WW_HARD_STOP"), message: formatErrorMessage(error) },
+    };
+    sendEvent("state");
+    throw error;
+  }).finally(() => {
+    hardStopPromise = null;
+  });
+
+  return hardStopPromise;
+}
+
 async function connectRemoteNow(overrides = {}, {
   explicit = false,
 } = {}) {
@@ -1608,10 +1726,10 @@ async function connectRemoteNow(overrides = {}, {
   const pinnedMachineId = getPinnedPeerMachineId();
   if (!explicit && pinnedMachineId) {
     if (!connectedMachineId) {
-      throw new Error("WW peer did not provide a stable machine ID.");
+      throw new Error("WorkWire peer did not provide a stable machine ID.");
     }
     if (connectedMachineId !== pinnedMachineId) {
-      throw new Error("Discovered WW peer did not match the paired machine.");
+      throw new Error("Discovered WorkWire peer did not match the paired machine.");
     }
   }
 
@@ -1637,7 +1755,7 @@ async function connectRemoteNow(overrides = {}, {
 
   const peerName = getFriendlyPeerName(nextPeer, info);
   pushNotification(`WorkWire linked with ${peerName}`, "success");
-  logInfo(`[WW] Connected to peer ${nextPeer.host}:${nextPeer.port}`);
+  logInfo(`[WorkWire] Connected to peer ${nextPeer.host}:${nextPeer.port}`);
   pushActivity("Peer connected", `${peerName} · ${info.rootPath || ""}`, {
     level: "success",
     category: "peer",
@@ -1672,7 +1790,7 @@ async function reconnectPeerAfterDesktopLaunch({
         }));
         sendEvent("state");
         pushNotification(remoteError, "info");
-        appendLogLine(`[WW] Peer reconnect failed: ${formatErrorMessage(error)}`);
+        appendLogLine(`[WorkWire] Peer reconnect failed: ${formatErrorMessage(error)}`);
         return false;
       }
     }
@@ -1691,7 +1809,7 @@ async function requestPeerDesktopLaunch() {
   }
 
   if (peerLaunchSuppressionMatches(peerLaunchSuppression, config.peer)) {
-    appendLogLine(`[WW] Skipping peer desktop launch bounce-back for ${config.peer.host}:${config.peer.port}`);
+    appendLogLine(`[WorkWire] Skipping peer desktop launch bounce-back for ${config.peer.host}:${config.peer.port}`);
     peerLaunchSuppression = null;
     return {
       action: "suppressed",
@@ -1719,7 +1837,7 @@ async function requestPeerDesktopLaunch() {
   try {
     const launch = await remoteEndpoint.launchDesktop(launchPayload);
     const action = String(launch?.action || "requested");
-    logInfo(`[WW] Requested peer desktop launch on ${config.peer.host}:${config.peer.port} (${action})`);
+    logInfo(`[WorkWire] Requested peer desktop launch on ${config.peer.host}:${config.peer.port} (${action})`);
     pushActivity("Requested peer window", `${config.peer.host}:${config.peer.port} · ${action}`, {
       level: "info",
       category: "peer",
@@ -1730,9 +1848,9 @@ async function requestPeerDesktopLaunch() {
     }
     return launch;
   } catch (error) {
-    const message = String(error?.message || "Unable to launch the peer WW desktop.");
+    const message = String(error?.message || "Unable to launch WorkWire on the peer.");
     pushNotification(`Peer desktop launch failed: ${message}`, "error");
-    appendLogLine(`[WW] Peer desktop launch failed: ${message}`);
+    appendLogLine(`[WorkWire] Peer desktop launch failed: ${message}`);
     pushActivity("Peer window request failed", message, {
       level: "error",
       category: "peer",
@@ -1744,7 +1862,7 @@ async function requestPeerDesktopLaunch() {
 async function handlePeerDesktopLaunchRequest(request = {}) {
   const launchRequest = normalizePeerLaunchRequest(request);
   if (!launchRequest.requester.host) {
-    throw new Error("WW peer launch request did not include a reachable requester host.");
+    throw new Error("WorkWire peer launch request did not include a reachable requester host.");
   }
 
   await queuePeerStateMutation(async () => {
@@ -1769,7 +1887,7 @@ async function handlePeerDesktopLaunchRequest(request = {}) {
 
     focusMainWindow();
     const requesterName = String(launchRequest.requester.name || "").trim() || "the other PC";
-    pushNotification(`WW linked with ${requesterName}`, "success");
+    pushNotification(`WorkWire linked with ${requesterName}`, "success");
     pushActivity("Linked from peer launch", requesterName, {
       level: "success",
       category: "peer",
@@ -2237,12 +2355,21 @@ function createWindow() {
     minHeight: 760,
     backgroundColor: "#00000000",
   });
-  attachWindowDiagnostics(mainWindow, "WorkWire desk");
+  attachWindowDiagnostics(mainWindow, "WorkWire desktop");
+  mainWindow.on("close", (event) => {
+    if (allowWindowClose || shutdownStarted) {
+      return;
+    }
+    // Closing keeps the HINOKI <-> Sakura link alive: hide to the tray.
+    // Quitting (and its link hard stop) is done from the tray menu.
+    event.preventDefault();
+    hideMainWindowToTray();
+  });
   mainWindow.once("ready-to-show", () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
       return;
     }
-    logInfo("[WW] Desk window ready.");
+    logInfo("[WorkWire] Desktop window ready.");
     mainWindow.show();
     mainWindow.focus();
     sendEvent("state");
@@ -2253,13 +2380,106 @@ function createWindow() {
   return mainWindow;
 }
 
+function hideMainWindowToTray() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return false;
+  }
+  ensureAppTray();
+  mainWindow.hide();
+  return true;
+}
+
+function toggleMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused()) {
+    mainWindow.hide();
+    return;
+  }
+  createWindow();
+  focusMainWindow();
+}
+
+function quitFromTray() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    void closeWindowAfterHardStop(mainWindow);
+    return;
+  }
+  app.quit();
+}
+
+function ensureAppTray() {
+  if (appTray && !appTray.isDestroyed()) {
+    return appTray;
+  }
+  const icon = resolveAppIcon();
+  if (!icon) {
+    return null;
+  }
+  try {
+    appTray = new Tray(icon.image.resize({ width: 22, height: 22 }));
+  } catch (error) {
+    appendLogLine(`[WorkWire] Tray unavailable: ${formatErrorMessage(error)}`);
+    appTray = null;
+    return null;
+  }
+  appTray.setToolTip(WORKWIRE_APP_NAME);
+  appTray.setContextMenu(Menu.buildFromTemplate([
+    { label: `Show ${WORKWIRE_APP_NAME}`, click: () => { createWindow(); focusMainWindow(); } },
+    { type: "separator" },
+    { label: `Quit ${WORKWIRE_APP_NAME}`, click: quitFromTray },
+  ]));
+  appTray.on("click", toggleMainWindow);
+  return appTray;
+}
+
+async function closeWindowAfterHardStop(window) {
+  if (!window || window.isDestroyed()) {
+    return false;
+  }
+  if (closeWindowPromise) {
+    return closeWindowPromise;
+  }
+
+  closeWindowPromise = (async () => {
+    try {
+      await hardStopRemoteFileLink();
+    } catch (error) {
+      await dialog.showMessageBox(window, {
+        type: "error",
+        title: "WorkWire link is still running",
+        message: "WorkWire stayed open because the linked Windows file service could not be hard-stopped.",
+        detail: formatErrorMessage(error),
+        buttons: ["Keep WorkWire open"],
+      });
+      return false;
+    }
+
+    allowWindowClose = true;
+    try {
+      window.close();
+    } finally {
+      allowWindowClose = false;
+    }
+    return true;
+  })().finally(() => {
+    closeWindowPromise = null;
+  });
+
+  return closeWindowPromise;
+}
+
 function registerIpc() {
   handleTrusted("ww:get-state", async () => serializeState());
   handleTrusted("ww:close-window", async (event) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
-    senderWindow?.close();
-    return true;
+    if (senderWindow && senderWindow === mainWindow) {
+      return hideMainWindowToTray();
+    }
+    return closeWindowAfterHardStop(senderWindow);
   });
+  handleTrusted("ww:hard-stop-link", async () => ({
+    result: await hardStopRemoteFileLink(),
+    state: serializeState(),
+  }));
   handleTrusted("ww:focus-window", async () => {
     createWindow();
     focusMainWindow();
@@ -2495,7 +2715,7 @@ async function bootstrapState() {
 }
 
 async function init() {
-  const recoveryStartup = startRecoverySubsystem();
+  recoveryStartupPromise = startRecoverySubsystem();
   scheduleAutoLinkLoop();
   scheduleRemoteSyncLoop();
   const requestedServicePeer = getAttachedServicePeer();
@@ -2524,18 +2744,24 @@ async function init() {
     await refreshPane("local", config.service.rootPath).catch(() => {});
   }
 
+  await recoveryStartupPromise;
+  try {
+    await resumeRemoteFileLinkIfNeeded();
+  } catch (error) {
+    logInfo(`[WorkWire] Unable to resume the linked Windows file service: ${formatErrorMessage(error)}`);
+  }
+
   const linked = await autoLinkRemote({
     includeSavedPeer: true,
   });
   if (!linked && config.peer.host) {
     const message = String(remoteError || "Unable to connect.");
-    appendLogLine(`[WW] Remote connect failed: ${message}`);
+    appendLogLine(`[WorkWire] Remote connect failed: ${message}`);
     pushActivity("Peer connect failed", message, {
       level: "error",
       category: "peer",
     });
   }
-  await recoveryStartup;
 }
 
 async function peerHasStagedDesktopRelease(releaseInfo = {}) {
@@ -2567,7 +2793,7 @@ function startDesktopReleaseActivator() {
     log: appendLogLine,
     isReadyToActivate: peerHasStagedDesktopRelease,
     onActivationRequired: async (releaseInfo) => {
-      appendLogLine(`[WW] Activating ${releaseInfo.version} in the desktop.`);
+      appendLogLine(`[WorkWire] Activating ${releaseInfo.version} in the desktop.`);
       releaseActivator?.stop();
       app.relaunch({ args: process.argv.slice(1) });
       app.exit(75);
@@ -2583,7 +2809,7 @@ app.on("second-instance", (_event, commandLine = []) => {
     await queueLaunchArgs(commandLine);
     await requestPeerDesktopLaunch();
   }).catch((error) => {
-    appendLogLine(`[WW] Unable to handle second-instance launch: ${formatErrorMessage(error)}`);
+    appendLogLine(`[WorkWire] Unable to handle second-instance launch: ${formatErrorMessage(error)}`);
   });
 });
 
@@ -2606,6 +2832,8 @@ function beginShutdown() {
   mirrorController?.stop().catch(() => {});
   serviceController?.stop().catch(() => {});
   recoveryManager?.stop().catch(() => {});
+  appTray?.destroy();
+  appTray = null;
 }
 
 app.on("window-all-closed", () => {
@@ -2614,17 +2842,22 @@ app.on("window-all-closed", () => {
   app.exit(0);
 });
 
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
+  if (!allowWindowClose && !shutdownStarted && remoteEndpoint && remoteInfo) {
+    event.preventDefault();
+    void closeWindowAfterHardStop(mainWindow);
+    return;
+  }
   beginShutdown();
 });
 
 process.on("uncaughtException", (error) => {
-  reportRuntimeError(error, "WW hit an uncaught exception.");
+  reportRuntimeError(error, "WorkWire hit an uncaught exception.");
 });
 
 process.on("unhandledRejection", (reason) => {
   const error = reason instanceof Error ? reason : new Error(String(reason || "Unknown rejection"));
-  reportRuntimeError(error, "WW hit an unhandled rejection.");
+  reportRuntimeError(error, "WorkWire hit an unhandled rejection.");
 });
 
 await app.whenReady();
@@ -2643,8 +2876,9 @@ await bootstrapState();
 await flushPendingLaunchArgs();
 registerIpc();
 createWindow();
+ensureAppTray();
 init().then(() => {
   startDesktopReleaseActivator();
 }).catch((error) => {
-  reportRuntimeError(error, "WW startup failed.");
+  reportRuntimeError(error, "WorkWire startup failed.");
 });

@@ -12,4 +12,4 @@ SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${
 SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)"
 REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 
-exec "$REPO_DIR/scripts/launch-workwire.sh" "$@"
+exec node "$REPO_DIR/ww.mjs" "$@"

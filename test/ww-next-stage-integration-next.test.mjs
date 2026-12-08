@@ -174,16 +174,17 @@ test("landed P1 and P2 modules execute through their real durable adapters", asy
   }
 });
 
-test("Electron cockpit exposes real fleet, terminal, autonomy, and optional-lane IPC without renderer secrets", async () => {
+test("Electron desktop keeps the restored workspace surface without renderer networking", async () => {
   const [html, preload, main, renderer] = await Promise.all([
     fs.readFile(new URL("../desktop/ww/index.html", import.meta.url), "utf8"),
     fs.readFile(new URL("../desktop/ww-preload.cjs", import.meta.url), "utf8"),
     fs.readFile(new URL("../desktop/ww-main.mjs", import.meta.url), "utf8"),
     fs.readFile(new URL("../desktop/ww/recovery-renderer.js", import.meta.url), "utf8"),
   ]);
-  for (const id of ["recovery-fleet-targets", "recovery-fleet-command", "recovery-fleet-results", "recovery-session-tabs", "recovery-session-output", "recovery-plan-graph", "recovery-next-stage-panels", "recovery-next-stage-input", "recovery-next-stage-output", "recovery-command-palette"]) assert.match(html, new RegExp(`id=["']${id}["']`));
-  for (const method of ["executeFleet", "openSession", "sessionInput", "openTunnel", "launchConsole", "invokeNextStage"]) assert.match(preload, new RegExp(`${method}:`));
-  for (const channel of ["ww:recovery-fleet-execute", "ww:recovery-session-open", "ww:recovery-tunnel-open", "ww:recovery-next-stage"]) assert.match(main, new RegExp(channel));
+  for (const id of ["files-workspace", "local-pane", "copy-to-other", "recovery-workspace", "recovery-agent-list", "recovery-command"]) assert.match(html, new RegExp(`id=["']${id}["']`));
+  for (const id of ["recovery-commander", "recovery-interactive", "recovery-intelligence", "recovery-command-palette"]) assert.doesNotMatch(html, new RegExp(id));
+  assert.match(preload, /contextBridge\.exposeInMainWorld/);
+  assert.match(main, /BrowserWindow/);
   assert.doesNotMatch(renderer, /fetch\s*\(|new\s+WebSocket/);
   assert.doesNotMatch(preload, /WW_RECOVERY_TOKEN|controllerToken/);
 });

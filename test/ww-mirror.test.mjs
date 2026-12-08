@@ -33,6 +33,8 @@ test("ww mirror scans only canonical user content", async (context) => {
     await fs.mkdir(path.join(rootPath, "docs"), { recursive: true });
     await fs.writeFile(path.join(rootPath, "docs", "kept.txt"), "kept\n");
     await fs.writeFile(path.join(rootPath, "docs", ".ww-upload-1-partial.tmp"), "partial");
+    await fs.mkdir(path.join(rootPath, ".ww-headroom-123-test"), { recursive: true });
+    await fs.writeFile(path.join(rootPath, ".ww-headroom-123-test", "ignored.zero"), "ignored\n");
     for (const internalName of [".workwire", ".codex", ".git", "dist", "link", "node_modules", "runtime"]) {
       await fs.mkdir(path.join(rootPath, internalName), { recursive: true });
       await fs.writeFile(path.join(rootPath, internalName, "ignored.txt"), "ignored\n");
@@ -148,7 +150,16 @@ test("ww mirror scans Windows peer paths with the peer path flavor", async () =>
     async listDirectory({ path: requestedPath }) {
       requested.push(requestedPath);
       return requestedPath === rootPath
-        ? { items: [{ name: "docs", path: docsPath, kind: "directory", size: 0, mtimeMs: 10 }] }
+        ? { items: [
+          { name: "docs", path: docsPath, kind: "directory", size: 0, mtimeMs: 10 },
+          {
+            name: ".ww-headroom-123-test",
+            path: `${rootPath}\\.ww-headroom-123-test`,
+            kind: "directory",
+            size: 0,
+            mtimeMs: 10,
+          },
+        ] }
         : { items: [{ name: "note.txt", path: `${docsPath}\\note.txt`, kind: "file", size: 4, mtimeMs: 20 }] };
     },
   }, rootPath);
@@ -194,6 +205,113 @@ test("ww mirror writes Windows peer paths and compares their roots case-insensit
     assert.equal(mirror.getStatus().error, "");
     assert.deepEqual(uploadedPaths, [`${remoteRoot}\\payload.txt`]);
     assert.deepEqual(listedPaths, [remoteRoot, remoteRoot]);
+  });
+});
+
+test("ww mirror does not repeat full verification scans for a clean cycle", async () => {
+  await withTempDir(async (baseDir) => {
+    const localRoot = path.join(baseDir, "local");
+    const statePath = path.join(baseDir, "mirror-state.json");
+    const remoteRoot = "C:\\Users\\Sakura\\WorkWire";
+    await fs.mkdir(localRoot, { recursive: true });
+    await fs.writeFile(path.join(localRoot, "stable.txt"), "stable\n");
+    const localStats = await fs.stat(path.join(localRoot, "stable.txt"));
+    let listCalls = 0;
+
+    const mirror = createWwMirror({
+      rootPath: localRoot,
+      statePath,
+      peer: { host: "sakura", machineId: "b-machine", token: "mirror-token" },
+      machineId: "a-machine",
+      expectedRemoteRootPath: remoteRoot,
+      intervalMs: 60_000,
+      clientFactory() {
+        return {
+          async connectForUpdate() {
+            return { machineId: "b-machine", rootPath: remoteRoot };
+          },
+          async listDirectory({ path: requestedPath }) {
+            listCalls += 1;
+            return requestedPath === remoteRoot
+              ? {
+                items: [{
+                  name: "stable.txt",
+                  path: `${remoteRoot}\\stable.txt`,
+                  kind: "file",
+                  size: localStats.size,
+                  mtimeMs: Math.round(localStats.mtimeMs),
+                }],
+              }
+              : { items: [] };
+          },
+        };
+      },
+    });
+
+    try {
+      await mirror.syncNow();
+      assert.equal(listCalls, 1);
+      await mirror.syncNow();
+      assert.equal(listCalls, 2);
+    } finally {
+      await mirror.stop();
+    }
+  });
+});
+
+test("ww mirror backs off clean cycles while retaining the active interval", async () => {
+  await withTempDir(async (baseDir) => {
+    const localRoot = path.join(baseDir, "local");
+    const remoteRoot = "C:\\Users\\Sakura\\WorkWire";
+    await fs.mkdir(localRoot, { recursive: true });
+    await fs.writeFile(path.join(localRoot, "stable.txt"), "stable\n");
+    const localStats = await fs.stat(path.join(localRoot, "stable.txt"));
+    const scheduled = [];
+    const mirror = createWwMirror({
+      rootPath: localRoot,
+      statePath: path.join(baseDir, "mirror-state.json"),
+      peer: { host: "sakura", machineId: "b-machine", token: "mirror-token" },
+      machineId: "a-machine",
+      intervalMs: 1_500,
+      idleIntervalMs: 5_000,
+      expectedRemoteRootPath: remoteRoot,
+      clientFactory() {
+        return {
+          async connectForUpdate() {
+            return { machineId: "b-machine", rootPath: remoteRoot };
+          },
+          async listDirectory({ path: requestedPath }) {
+            return requestedPath === remoteRoot
+              ? {
+                items: [{
+                  name: "stable.txt",
+                  path: `${remoteRoot}\\stable.txt`,
+                  kind: "file",
+                  size: localStats.size,
+                  mtimeMs: Math.round(localStats.mtimeMs),
+                }],
+              }
+              : { items: [] };
+          },
+        };
+      },
+      setTimeoutImpl(callback, delayMs) {
+        scheduled.push({ callback, delayMs });
+        return { unref() {} };
+      },
+      clearTimeoutImpl() {},
+    });
+
+    try {
+      mirror.start();
+      for (let attempt = 0; attempt < 100 && mirror.getStatus().completedCycles < 1; attempt += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      assert.equal(mirror.getStatus().completedCycles, 1);
+      assert.equal(scheduled[0]?.delayMs, 5_000);
+    } finally {
+      await mirror.stop();
+    }
   });
 });
 

@@ -8,6 +8,7 @@ REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 export WW_HOME_DIR="${WW_HOME_DIR:-$REPO_DIR/.workwire}"
 export WW_CONFIG_DIR="${WW_CONFIG_DIR:-$WW_HOME_DIR/config}"
 export WW_PORTAL_PATH="${WW_PORTAL_PATH:-$REPO_DIR}"
+export CHROME_DESKTOP="${CHROME_DESKTOP:-workwire.desktop}"
 
 # This launcher is also installed as the repo/development launcher.  Always
 # prefer the checkout so launching WorkWire after a source change cannot
@@ -22,4 +23,10 @@ if [[ -n "${WW_RUNTIME_EXECUTABLE:-}" ]]; then
   exec "$WW_RUNTIME_EXECUTABLE" "$@"
 fi
 
-exec node "$REPO_DIR/ww.mjs" "$@"
+ELECTRON_CLI="$REPO_DIR/node_modules/electron/cli.js"
+if [[ ! -f "$ELECTRON_CLI" ]]; then
+  printf 'WorkWire desktop runtime is missing. Run npm install in %s first.\n' "$REPO_DIR" >&2
+  exit 1
+fi
+
+exec node "$ELECTRON_CLI" "$REPO_DIR" "$@"

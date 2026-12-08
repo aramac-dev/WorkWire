@@ -41,6 +41,7 @@ export function buildConvergedPeerConfig(current, {
   token,
   expectedServiceId,
   serviceName,
+  servicePort = 4851,
   peerLabel,
   peerHost,
   peerPort = 4851,
@@ -65,11 +66,16 @@ export function buildConvergedPeerConfig(current, {
   if (!Number.isInteger(normalizedPort) || normalizedPort < 1 || normalizedPort > 65_535) {
     throw new TypeError("Peer port must be an integer from 1 through 65535.");
   }
+  const normalizedServicePort = Number(servicePort);
+  if (!Number.isInteger(normalizedServicePort) || normalizedServicePort < 1 || normalizedServicePort > 65_535) {
+    throw new TypeError("Service port must be an integer from 1 through 65535.");
+  }
 
   const next = structuredClone(current);
   next.service = {
     ...next.service,
     name: required(serviceName || next.service?.name, "Service name"),
+    port: normalizedServicePort,
     token: pairingToken,
   };
   next.ui = {
@@ -113,6 +119,7 @@ async function main(argv = process.argv.slice(2)) {
     token,
     expectedServiceId: flags["expect-service-id"],
     serviceName: flags["service-name"],
+    servicePort: flags["service-port"] || 4851,
     peerLabel: flags["peer-label"],
     peerHost: flags["peer-host"],
     peerPort: flags["peer-port"] || 4851,

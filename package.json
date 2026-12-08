@@ -6,16 +6,16 @@
   "desktopName": "workwire.desktop",
   "main": "desktop/ww-runtime.cjs",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "author": "hinoki",
   "private": true,
   "bin": {
     "ww": "./ww.mjs",
-    "workwire": "./ww.mjs"
+    "workwire": "./scripts/launch-workwire.sh"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "start": "bash ./scripts/ww",
+    "start": "bash ./scripts/launch-workwire.sh",
     "ww": "bash ./scripts/ww",
     "serve": "bash ./scripts/ww serve",
     "install": "node ./scripts/install-ww.mjs",
@@ -27,6 +27,7 @@
     "doctor:fleet": "node ./scripts/ww-fleet-doctor.mjs --managed",
     "test:fleet-e2e": "node ./scripts/test-ww-fleet-e2e.mjs --managed --json",
     "test:fleet-4g": "node ./scripts/test-ww-large-move.mjs --managed --json",
+    "test:fleet-headroom": "node ./scripts/test-ww-internet-headroom.mjs --managed --json",
     "test:fleet-recovery": "node ./scripts/test-ww-recovery-physical.mjs --managed --json",
     "test:fleet-watchdogs": "node ./scripts/test-ww-recovery-watchdogs-physical.mjs --managed --json",
     "test:fleet-windows": "node ./scripts/test-ww-windows-physical.mjs --managed --json",
@@ -61,6 +62,7 @@
     "scripts/**/*",
     "recovery/**/*",
     "README.md",
+    "LICENSE",
     "docs/**/*"
   ],
   "engines": {

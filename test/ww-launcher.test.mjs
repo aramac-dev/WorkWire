@@ -14,10 +14,21 @@ import {
   runServeCommand,
   runWwPairCommand,
   runWwCli,
+  setWwServiceProcessIdentity,
   wantsWwHelp,
   WW_ENGINEERING_HELP_TEXT,
   WW_HELP_TEXT,
 } from "../ww.mjs";
+
+test("ww service exposes a dedicated Linux process identity for host traffic control", () => {
+  const linuxProcess = { title: "node" };
+  assert.equal(setWwServiceProcessIdentity({ platform: "linux", processImpl: linuxProcess }), "workwire-ww");
+  assert.equal(linuxProcess.title, "workwire-ww");
+
+  const windowsProcess = { title: "WorkWire console" };
+  assert.equal(setWwServiceProcessIdentity({ platform: "win32", processImpl: windowsProcess }), "");
+  assert.equal(windowsProcess.title, "WorkWire console");
+});
 
 test("ww launcher builds the local electron desktop command", () => {
   const spec = buildWwDesktopLaunchSpec({
@@ -431,7 +442,7 @@ test("ww launcher refuses to attach to a stale local background service when res
 
     assert.equal(result, null);
     assert.equal(launched, false);
-    assert.match(stderrOutput, /local background service running WW 0\.0\.1/i);
+    assert.match(stderrOutput, /local background service running WorkWire 0\.0\.1/i);
     assert.ok(stderrOutput.includes(WW_APP_VERSION));
   } finally {
     process.exitCode = previousExitCode;
@@ -537,6 +548,7 @@ test("ww launcher builds peer desktop args from a launch request", () => {
 
 test("ww serve keeps the background service running while it opens the desktop app", async () => {
   let capturedLaunchRequest = null;
+  let serviceOptions = null;
   let beaconAnnouncement = null;
   let scheduledLaunch = null;
   let scheduledDelay = 0;
@@ -567,6 +579,7 @@ test("ww serve keeps the background service running while it opens the desktop a
       return 1;
     },
     createWwServiceImpl(options) {
+      serviceOptions = options;
       capturedLaunchRequest = options.onLaunchDesktop;
       return {
         async start() {
@@ -620,6 +633,7 @@ test("ww serve keeps the background service running while it opens the desktop a
   });
 
   assert.equal(result?.serviceInfo?.name, "Desk Box");
+  assert.equal(serviceOptions?.transferRateBytesPerSecond, config.service.transferRateBytesPerSecond);
   assert.equal(mirrorOptions?.expectedRemoteRootPath, "C:\\Users\\Sakura\\WorkWire");
   assert.equal(typeof mirrorOptions?.isReadyToSync, "function");
   assert.equal(mirrorOptions.isReadyToSync(), true);

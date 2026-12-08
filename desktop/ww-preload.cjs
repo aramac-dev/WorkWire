@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("wwApi", {
   diagnosticsEnabled: process.env.WW_PERF_DIAGNOSTICS === "1",
   getState: () => ipcRenderer.invoke("ww:get-state"),
   closeWindow: () => ipcRenderer.invoke("ww:close-window"),
+  hardStopLink: () => ipcRenderer.invoke("ww:hard-stop-link"),
   autoLink: () => ipcRenderer.invoke("ww:auto-link"),
   focusWindow: (target) => ipcRenderer.invoke("ww:focus-window", target),
   openPath: (side, targetPath) => ipcRenderer.invoke("ww:open-path", side, targetPath),

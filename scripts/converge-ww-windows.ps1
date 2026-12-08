@@ -145,6 +145,7 @@ function Configure-FilePeer {
     "--token-file", $PairingTokenFile,
     "--expect-service-id", $ExpectedServiceId,
     "--service-name", "Sakura",
+    "--service-port", "4851",
     "--peer-label", "HINOKI",
     "--peer-host", $PeerHost,
     "--peer-port", "4851",
@@ -188,22 +189,41 @@ function Repair-DesktopInstall {
 
 function Register-ServeTask {
   $entry = Join-Path $PortalRoot "ww.mjs"
+  $localUser = Get-LocalUser -Name $UserName -ErrorAction Stop
+  $taskUserSid = [string]$localUser.SID
+  if (-not $taskUserSid) { throw "Unable to resolve the local WorkWire user '$UserName' to a SID." }
+  # ScheduledTasks rejects a raw SID for this Interactive principal on Windows
+  # 10. Resolve the account through its SID, then use the fully-qualified local
+  # name that the native module serializes correctly for both task fields.
+  $taskUserId = "{0}\{1}" -f $env:COMPUTERNAME, $localUser.Name
   # Tiny-file batches issue many independent filesystem operations.  Set the
   # Node pool before process start so NTFS opens/writes can overlap instead of
   # being serialized through Node's four-worker default.
-  # Keep the interactive cmd.exe service console readable: UTF-8 makes the
-  # shared Unicode panel render correctly, and the title identifies the peer
-  # instead of leaving the window labelled only "cmd.exe".
+  # Keep the interactive cmd.exe service console readable: UTF-8 plus the
+  # known-good Unicode frame preserve the rich panel, while only the status
+  # and motion glyph classes use conservative CMD-safe fallbacks.
   $consoleTitle = "WorkWire - {0} Service" -f ($UserName -replace '[^A-Za-z0-9 _-]', '')
-  $command = 'chcp 65001>nul&&title {0}&&set UV_THREADPOOL_SIZE=32&&"{1}" "{2}" serve' -f $consoleTitle, $NodePath, $entry
+  $command = 'chcp 65001>nul&&set WW_TERMINAL_BORDERS=unicode&&set WW_TERMINAL_STATUS_GLYPHS=ascii&&set WW_TERMINAL_ANIMATION_GLYPHS=ascii&&set WW_TERMINAL_COLOR=on&&title {0}&&set UV_THREADPOOL_SIZE=32&&"{1}" "{2}" serve' -f $consoleTitle, $NodePath, $entry
   $action = New-ScheduledTaskAction -Execute $env:ComSpec -Argument ('/d /s /c "{0}"' -f $command) -WorkingDirectory $PortalRoot
-  $logon = New-ScheduledTaskTrigger -AtLogOn -User $UserName
+  $logon = New-ScheduledTaskTrigger -AtLogOn -User $taskUserId
   $watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds(5) `
     -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)
-  $principal = New-ScheduledTaskPrincipal -UserId ("{0}\{1}" -f $env:COMPUTERNAME, $UserName) -LogonType Interactive -RunLevel Highest
+  $principal = New-ScheduledTaskPrincipal -UserId $taskUserId -LogonType Interactive -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -DontStopOnIdleEnd -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
     -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew
+  # Never unregister a live task and orphan its service process. An orphan can
+  # hold 4851 while the replacement starts, forcing the new service onto an
+  # ephemeral port that the fixed-port watchdog then restarts every 30 seconds.
+  $existingTask = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+  if ($existingTask -and [string]$existingTask.State -eq "Running") {
+    Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 750
+  }
+  $escapedEntry = [regex]::Escape($entry)
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -eq "node.exe" -and $_.CommandLine -match $escapedEntry -and $_.CommandLine -match "\sserve(?:\s|$)" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
   Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($logon, $watchdog) `
     -Principal $principal -Settings $settings | Out-Null

@@ -10,7 +10,7 @@ import { createRecoveryController } from "../lib/recovery/ww-recovery-controller
 import { createRecoveryClient } from "../lib/recovery/ww-recovery-client.mjs";
 import { createRecoveryArtifacts } from "../lib/recovery/ww-recovery-artifacts.mjs";
 
-async function withController(run, overrides = {}) {
+async function withController(run, overrides = {}, controllerOverrides = {}) {
   const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "ww-recovery-controller-"));
   const controller = createRecoveryController({
     config: {
@@ -24,6 +24,7 @@ async function withController(run, overrides = {}) {
       offlineAfterMs: 1000,
       ...overrides,
     },
+    ...controllerOverrides,
   });
   const info = await controller.start();
   try {
@@ -75,6 +76,35 @@ async function connectAgent(info, agentId, { token = "", bootId = `${agentId}-bo
   const welcome = await next((message) => message.type === "controller.welcome");
   return { socket, next, welcome, queue };
 }
+
+test("agent welcome and heartbeat proceed while continuity boot ingestion waits", async () => {
+  const bootStarted = Promise.withResolvers();
+  const finishBoot = Promise.withResolvers();
+  await withController(async (_controller, info) => {
+    let agent;
+    try {
+      agent = await connectAgent(info, "wwra_continuity_wait");
+      await bootStarted.promise;
+      agent.socket.send(JSON.stringify({ type: "agent.heartbeat", agentSeq: 1 }));
+      const ack = await agent.next((message) => message.type === "controller.heartbeat.ack");
+      assert.equal(ack.agentSeq, 1);
+    } finally {
+      finishBoot.resolve();
+      agent?.socket.close();
+    }
+  }, {}, {
+    nextStageInstances: {
+      continuity: {
+        store: {
+          async ingestBoot() {
+            bootStarted.resolve();
+            await finishBoot.promise;
+          },
+        },
+      },
+    },
+  });
+});
 
 test("recovery controller stop drains active HTTP connections", async () => {
   const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "ww-recovery-shutdown-"));

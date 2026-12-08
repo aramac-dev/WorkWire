@@ -40,6 +40,12 @@ async function readStream(stream) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+async function countStreamBytes(stream) {
+  let bytes = 0;
+  for await (const chunk of stream) bytes += chunk.length;
+  return bytes;
+}
+
 function createJsonResponse(status, payload) {
   return {
     ok: status >= 200 && status < 300,
@@ -164,6 +170,54 @@ test("ww service supports remote CRUD over loopback", async () => {
       /locked to/,
     );
     await service.stop();
+  });
+});
+
+test("ww service enforces one aggregate transfer ceiling in both directions", async () => {
+  await withTempDir(async (baseDir) => {
+    const payload = Buffer.alloc(256 * 1024, 0x5a);
+    const sourcePath = path.join(baseDir, "source.bin");
+    const uploadPath = path.join(baseDir, "uploaded.bin");
+    await fs.writeFile(sourcePath, payload);
+    const service = createWwService({
+      host: "127.0.0.1",
+      port: 0,
+      machineId: "qos-machine",
+      token: "qos-token",
+      name: "QoS Box",
+      rootPath: baseDir,
+      transferRateBytesPerSecond: 256 * 1024,
+      transferBurstBytes: 32 * 1024,
+    });
+    const info = await service.start();
+    const client = createRemoteWwClient({
+      host: "127.0.0.1",
+      port: info.port,
+      token: "qos-token",
+    });
+
+    try {
+      assert.equal(info.capabilities.internetHeadroom, true);
+      assert.equal(info.capabilities.transferRateBytesPerSecond, 256 * 1024);
+
+      const downloadStartedAt = performance.now();
+      const download = await client.createDownloadStream(sourcePath);
+      assert.equal(await countStreamBytes(download.stream), payload.length);
+      const downloadElapsedMs = performance.now() - downloadStartedAt;
+      assert.ok(downloadElapsedMs >= 700, `download bypassed its ceiling in ${downloadElapsedMs.toFixed(1)} ms`);
+
+      const uploadStartedAt = performance.now();
+      await client.uploadFileStream(uploadPath, Readable.from([payload]));
+      const uploadElapsedMs = performance.now() - uploadStartedAt;
+      assert.ok(uploadElapsedMs >= 700, `upload bypassed its ceiling in ${uploadElapsedMs.toFixed(1)} ms`);
+      assert.deepEqual(await fs.readFile(uploadPath), payload);
+
+      const status = service.getBandwidthStatus();
+      assert.equal(status.download.transferredBytes, payload.length);
+      assert.equal(status.upload.transferredBytes, payload.length);
+    } finally {
+      await service.stop();
+    }
   });
 });
 
@@ -523,7 +577,7 @@ test("ww service rejects mismatched connect negotiation with LAN installer guida
     assert.equal(response.status, 409);
     assert.equal(payload.ok, false);
     assert.equal(payload.error.code, "ERR_WW_APP_VERSION_MISMATCH");
-    assert.match(payload.error.message, /Install the same current WW build on both PCs/);
+    assert.match(payload.error.message, /Install the same current WorkWire build on both PCs/);
     assert.equal(payload.service.versions.app, WW_APP_VERSION);
 
     await service.stop();
@@ -563,7 +617,7 @@ test("ww client treats older peers without connect negotiation as incompatible",
 
     await assert.rejects(
       client.connect(),
-      /Install the same current WW build on both PCs/,
+      /Install the same current WorkWire build on both PCs/,
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -641,7 +695,7 @@ test("ww service pairs the first authenticated machine and rejects other pinned 
 
     await assert.rejects(
       otherClient.ping(),
-      /paired WW peer/i,
+      /paired WorkWire peer/i,
     );
 
     const localDesktopClient = createRemoteWwClient({

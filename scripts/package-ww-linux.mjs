@@ -141,7 +141,7 @@ function ensureBundleContents() {
   fs.copyFileSync(BUNDLE_INSTALLER_SOURCE, path.join(BUNDLE_DIR, "install-ww.sh"));
   fs.copyFileSync(ICON_SOURCE_PATH, path.join(BUNDLE_DIR, "icon.png"));
   fs.chmodSync(path.join(BUNDLE_DIR, "install-ww.sh"), 0o755);
-  fs.chmodSync(path.join(BUNDLE_DIR, "ww"), 0o755);
+  fs.chmodSync(path.join(BUNDLE_DIR, "workwire"), 0o755);
 }
 
 function removeBuildIntermediates() {

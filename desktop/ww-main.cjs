@@ -17,6 +17,6 @@ if (!app.isReady()) {
 (async () => {
   await import("./ww-main.mjs");
 })().catch((error) => {
-  console.error("[WW bootstrap] Failed to start WW.", error);
+  console.error("[WorkWire bootstrap] Failed to start WorkWire.", error);
   process.exit(1);
 });

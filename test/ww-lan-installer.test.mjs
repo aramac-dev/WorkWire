@@ -41,7 +41,7 @@ async function createArtifactFixture(tempRoot) {
 
   await fs.mkdir(wwDir, { recursive: true });
   await fs.writeFile(
-    path.join(wwDir, "ww"),
+    path.join(wwDir, "workwire"),
     "#!/usr/bin/env bash\nset -euo pipefail\n",
     "utf8",
   );
@@ -55,7 +55,7 @@ printf 'ready\\n' > "$ROOT_DIR/install-result.txt"
 `,
     "utf8",
   );
-  await fs.chmod(path.join(wwDir, "ww"), 0o755);
+  await fs.chmod(path.join(wwDir, "workwire"), 0o755);
   await fs.chmod(path.join(wwDir, "install-ww.sh"), 0o755);
 
   await createTarArchive(artifactPath, bundleRoot, "ww");

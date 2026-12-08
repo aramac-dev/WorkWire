@@ -648,6 +648,37 @@ export function createDesktopRecoveryManager({
     });
   }
 
+  async function execAndWait({
+    waitTimeoutMs = 30_000,
+    ...input
+  } = {}) {
+    const job = await exec(input);
+    const jobId = String(job?.id || "").trim();
+    if (!jobId) return job;
+
+    const deadline = Date.now() + Math.max(1_000, Number(waitTimeoutMs) || 30_000);
+    const terminalStates = new Set(["succeeded", "failed", "canceled", "interrupted"]);
+    while (Date.now() < deadline) {
+      const remaining = Math.max(1_000, deadline - Date.now());
+      const record = await requireClient().getJob(jobId, { timeoutMs: Math.min(2_000, remaining) });
+      const current = record?.job || record;
+      if (terminalStates.has(String(current?.state || ""))) {
+        if (current.state !== "succeeded") {
+          const error = new Error(String(current.error?.message || current.error || `Recovery job ${jobId} ended in ${current.state}.`));
+          error.code = "ERR_WW_RECOVERY_HARD_STOP";
+          error.details = clone(current);
+          throw error;
+        }
+        return clone(current);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    const error = new Error(`Recovery job ${jobId} did not finish before the hard-stop timeout.`);
+    error.code = "ERR_WW_RECOVERY_HARD_STOP_TIMEOUT";
+    throw error;
+  }
+
   async function shell({
     agentId = state.selectedAgentId,
     caseId = state.selectedCaseId,
@@ -920,6 +951,7 @@ export function createDesktopRecoveryManager({
     runPlaybook,
     submitJob,
     exec,
+    execAndWait,
     shell,
     cancelJob,
     retryJob,

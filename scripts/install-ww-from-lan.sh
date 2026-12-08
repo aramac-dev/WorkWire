@@ -147,7 +147,7 @@ command -v tar >/dev/null 2>&1 || {
 }
 
 if [[ -n "$RELEASE_VERSION" ]]; then
-  printf 'Installing WW %s\n' "$RELEASE_VERSION"
+  printf 'Installing WorkWire %s\n' "$RELEASE_VERSION"
 fi
 printf 'Downloading %s\n' "$ARCHIVE_URL"
 download_bundle
