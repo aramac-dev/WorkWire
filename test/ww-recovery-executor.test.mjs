@@ -63,6 +63,20 @@ test("recovery executor enforces timeout and cancels a process group", async () 
   assert.equal(canceled.cancelReason, "test-cancel");
 });
 
+test("recovery executor finishes when a descendant keeps the output pipes open", async () => {
+  const executor = createRecoveryExecutor({ exitCloseGraceMs: 100 });
+  const holder = "setTimeout(() => {}, 3000)";
+  const started = Date.now();
+  const result = await executor.execArgv({
+    file: process.execPath,
+    args: ["-e", `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(holder)}], { detached: true, stdio: ["ignore", "inherit", "inherit"] }).unref(); process.stdout.write("started")`],
+  });
+  assert.ok(Date.now() - started < 2_500, "the command result must not wait for the descendant");
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.stdoutTail, "started");
+  assert.equal(result.stdioHeldByDescendant, true);
+});
+
 test("recovery executor reports missing tools without shell interpretation", async () => {
   const executor = createRecoveryExecutor();
   await assert.rejects(
