@@ -69,9 +69,9 @@
     "node": ">=22"
   },
   "devDependencies": {
-    "electron": "^43.1.1",
+    "electron": "^45.6.1",
     "electron-builder": "^26.8.1",
-    "jsdom": "^29.0.2"
+    "jsdom": "^31.0.1"
   },
   "dependencies": {
     "ws": "^8.21.1"
