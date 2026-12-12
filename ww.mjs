@@ -652,7 +652,14 @@ export async function runServeCommand({
   terminalFormatter?.bindAnimationSignals(processImpl);
   terminalFormatter?.animate("activeThinker", { label: "WorkWire service starting" });
   const serviceLog = (message = "") => writeWwLog(stdout, message, { terminalTitle });
+  function readyForRelease() {
+    const activity = service?.getActivityStatus?.();
+    if (activity?.activeRequests || Date.now() - (activity?.lastMutationAt || 0) < WW_MIRROR_MUTATION_IDLE_MS
+      || mirror?.getStatus?.()?.running) return false;
+    return !recoveryController?.hasActiveWork?.();
+  }
   const peerHasStagedRelease = async (releaseInfo = {}) => {
+    if (!readyForRelease()) return false;
     const peerMachineId = String(config.peer.machineId || "").trim();
     const peerHost = String(config.peer.host || "").trim();
     if (!peerMachineId) {
@@ -672,7 +679,8 @@ export async function runServeCommand({
       error.code = "ERR_WW_UPDATE_PROTOCOL_MISMATCH";
       throw error;
     }
-    return String(update?.source?.hash || "").trim() === String(releaseInfo?.updateHash || "").trim();
+    return update?.ready !== false && readyForRelease()
+      && String(update?.source?.hash || "").trim() === String(releaseInfo?.updateHash || "").trim();
   };
   const rememberIncomingPeerIdentity = async (peer = {}) => {
     const machineId = String(peer.machineId || "").trim();
@@ -746,6 +754,7 @@ export async function runServeCommand({
     onPairPeer: rememberIncomingPeerIdentity,
     getTrustedPeerMachineId: () => String(config.peer.machineId || "").trim(),
     getMirrorStatus: () => mirror?.getStatus?.() || null,
+    hasActiveWork: () => Boolean(recoveryController?.hasActiveWork?.()),
     updateBundlePath: path.join(__dirname, "dist", "ww", `ww-linux-${process.arch}.tar.gz`),
     transferRateBytesPerSecond: flags["transfer-rate-mibps"] === undefined
       ? config.service.transferRateBytesPerSecond

@@ -256,3 +256,33 @@ test("recovery store still rejects a persistently truncated journal tail", async
     );
   });
 });
+
+test("compact checkpoints survive reopen and never revive old sessions or offline agents", async () => {
+  await withStore(async (store, stateDir) => {
+    const id = "wwra_beat";
+    await store.upsertAgent({ agentId: id, sessionId: "one", lastSeenAt: "2026-01-01T00:00:00Z" });
+    const snapshot = path.join(stateDir, "agents.json");
+    const before = await fs.readFile(snapshot, "utf8");
+    const stamp = "2026-01-01T00:00:05Z";
+    await store.checkpointHeartbeat(id, "one", stamp);
+    await store.checkpointHeartbeat(id, "old", "2026-01-01T00:00:07Z");
+    assert.equal(await fs.readFile(snapshot, "utf8"), before);
+    assert.equal(store.getAgent(id).lastSeenAt, stamp);
+    const c = await store.createCase({ targetAgentId: id, goal: "match" });
+    const j = await store.createJob(c.id, { steps: [{ id: "step_one", action: "inventory.collect" }] });
+    assert.equal(store.listCases({ goal: "other" }).length, 0);
+    assert.equal(store.listCases({ goal: "match" })[0].id, c.id);
+    await store.close();
+    const reopened = createRecoveryStore({ stateDir });
+    await reopened.init();
+    try {
+      assert.equal(reopened.getAgent(id).lastSeenAt, stamp);
+      assert.equal(reopened.listJobs(null, { state: "queued" })[0].id, j.id);
+      await reopened.transitionJob(j.id, "leased");
+      assert.deepEqual(reopened.listJobs(null, { state: "queued" }), []);
+      await reopened.markAgentOffline(id);
+      await reopened.checkpointHeartbeat(id, "one", stamp);
+      assert.equal(reopened.getAgent(id).state, "offline");
+    } finally { await reopened.close(); }
+  });
+});

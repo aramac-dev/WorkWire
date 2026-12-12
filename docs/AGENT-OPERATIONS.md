@@ -36,6 +36,27 @@ addresses.
 
 This interpretation is mandatory even when an operator abbreviates the request.
 
+## Routine paired work from HINOKI
+
+`hk-pair` is the managed entry point from any project. `status` emits one
+JSON line with current identities, release agreement, mirror age, free space
+and backup age. `doctor` checks the source hashes. Neither submits a job.
+Use `hk-pair hash LICENSE Portal/example.bin` to verify up to 128 regular
+files relative to Sakura's WorkWire root in order without creating cases.
+Use `hk-pair exec whoami.exe` for exact argv or `hk-pair ps < checks.ps1`
+for a batch of Windows observations as SYSTEM in one serialized job. Reconcile
+the job ID before any retry. Keep project-specific workflows in their projects.
+Use Portal/ for shared files. Treat tracked source changes as deployments.
+
+Sakura leads the mirror under the current IDs and owns the live state file.
+The follower's state file can be old. Each scan still inspects both trees.
+Peers supporting mirrorSnapshot v1 exchange one authenticated tree response
+instead of one listing per directory. Older peers retain listing traversal.
+Only changed observations rewrite the state file. Release polling watches
+source directories, rehashes on change and at least every minute, and always
+rehashes candidates. Active jobs, file traffic and recent interactive work
+defer automatic handoff. Idle terminals resume through their installed agents.
+
 ## Desired fleet state
 
 | Property | HINOKI Linux | Sakura Windows |
@@ -48,11 +69,10 @@ This interpretation is mandatory even when an operator abbreviates the request.
 | File service | TCP 4851 | TCP 4851 |
 | Recovery role | only fleet controller, TCP 4852/4853 | external-controller client and SYSTEM agent |
 
-HINOKI's current wired address is discovered from the interface carrying the
-default route. Sakura's address is discovered from the recovery agent's live
-inventory or router/L2 state. At the 2026-07-19 convergence they were
-`192.168.8.104` and `192.168.8.100`; those values are observations, not durable
-identity. ICMP is not an availability gate because Windows blocks it. Recovery
+Use the online agent's NIC MAC/address and `ip route get PEER_IP` to find
+HINOKI's wired source. On 2026-12-12 eno1 connected .104 to Sakura .103
+on 192.168.8.0/24. The default route on moto-tether is the internet uplink.
+ICMP is not an availability gate because Windows blocks it. Recovery
 agent state and authenticated HTTP discovery are the gates.
 
 The recovery controller is intentionally centralized on HINOKI. Both Electron
@@ -64,7 +84,9 @@ Agent socket receipt is the live liveness authority: a valid heartbeat updates
 the session/public record to `online` immediately and is acknowledged without
 waiting for storage. Durable heartbeat, inventory, and lease checkpoints are
 coalesced to a bounded 1–5 second interval derived from stale/offline/lease
-limits. Job state transitions remain individually durable. This prevents a
+limits. Idle heartbeats persist only a small per-agent heartbeat.json,
+merged on load only for a matching online session with a newer timestamp.
+Agent lifecycle, inventory and job transitions remain durable. This prevents a
 fleet of sub-second Windows agents from building an NTFS `fsync` queue while
 preserving restart-safe state.
 
@@ -214,7 +236,7 @@ handoff.
 
 1. Confirm the repository, branch, dirty state, and the current P1/P2/P3 final
    evidence without discarding any shared work.
-2. Resolve HINOKI's live IPv4 address from the default-route interface.
+2. Resolve HINOKI's LAN source address on the route to the verified peer.
 3. Query the central controller and identify Sakura by stable agent ID and MAC
    `18:03:73:2e:3f:42`; use its reported address for file-service convergence.
 4. Capture a redacted baseline:

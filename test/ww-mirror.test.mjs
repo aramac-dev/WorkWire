@@ -537,3 +537,64 @@ test("ww mirror announces a link once while a cycle keeps failing the same way",
     }
   });
 });
+
+test("snapshot and streamed digests are authenticated, complete and portal scoped", async () => {
+  await withTempDir(async (rootPath) => {
+    const service = createWwService({ host: "127.0.0.1", port: 0, rootPath, machineId: "b", token: "fixture" });
+    const { port } = await service.start();
+    const peer = { host: "127.0.0.1", port, token: "fixture", localMachineId: "a" };
+    const client = createRemoteWwClient(peer);
+    try {
+      const denied = createRemoteWwClient({ ...peer, token: "bad" });
+      await assert.rejects(denied.getMirrorSnapshot());
+      await assert.rejects(denied.hashFiles(["abc"]));
+      await fs.mkdir(path.join(rootPath, "nested"));
+      const name = path.join(rootPath, "nested", "字.txt");
+      await fs.writeFile(name, "abc");
+      const paths = [name, path.join(rootPath, "missing")];
+      assert.deepEqual(await client.hashFiles(paths), [
+        { exists: true, sizeBytes: 3, sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+        { exists: false },
+      ]);
+      await assert.rejects(client.hashFiles([path.dirname(rootPath)]));
+      await assert.rejects(client.hashFiles([path.join(rootPath, ".workwire", "secret")]));
+      if (process.platform !== "win32") {
+        const link = path.join(rootPath, "link-out");
+        await fs.symlink(path.dirname(rootPath), link);
+        await assert.rejects(client.hashFiles([path.join(link, "secret")]));
+      }
+      assert.deepEqual(await scanRemoteMirrorTree(client, rootPath, true), await scanLocalMirrorTree(rootPath));
+      assert.deepEqual(await scanRemoteMirrorTree(client, rootPath, true), await scanRemoteMirrorTree(client, rootPath));
+      const snapshot = await client.getMirrorSnapshot();
+      snapshot.rows.pop();
+      await assert.rejects(scanRemoteMirrorTree({ getMirrorSnapshot: () => snapshot }, rootPath, true), /Incomplete/);
+      snapshot.rows.push(["../outside", "file", 1, 0]);
+      await assert.rejects(scanRemoteMirrorTree({ getMirrorSnapshot: () => snapshot }, rootPath, true), /Invalid/);
+    } finally { await service.stop(); }
+  });
+});
+
+test("idle cycles do not rewrite state, including after an identical two-sided edit", async () => {
+  await withTempDir(async (rootPath) => {
+    const statePath = path.join(rootPath, ".workwire", "state.json");
+    const mirror = createWwMirror({
+      rootPath, statePath, machineId: "a", peer: { host: "peer", machineId: "b" },
+      clientFactory: () => ({
+        connectForUpdate: () => ({ rootPath, machineId: "b", capabilities: { mirrorSnapshot: 1 } }),
+        async getMirrorSnapshot() {
+          const rows = Array.from(await scanLocalMirrorTree(rootPath), ([n,r]) => [n,r.kind,r.size,r.mtimeMs]);
+          return { rows, rootPath, count: rows.length };
+        },
+      }),
+    });
+    try {
+      await fs.writeFile(path.join(rootPath, "shared"), "yes");
+      await mirror.syncNow();
+      assert.equal(JSON.parse(await fs.readFile(statePath)).local.shared.size, 3);
+      await fs.utimes(statePath, 1000, 1000);
+      await mirror.syncNow();
+      assert.equal(mirror.getStatus().completedCycles, 2);
+      assert.equal((await fs.stat(statePath)).mtimeMs, 1000000);
+    } finally { await mirror.stop(); }
+  });
+});
