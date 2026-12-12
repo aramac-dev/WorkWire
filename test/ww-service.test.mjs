@@ -1304,3 +1304,33 @@ test("ww transfer coalesces tiny-chunk progress while preserving exact output", 
     assert.equal(stages.at(-1), "complete");
   });
 });
+
+test("standby rebinds the configured port if the owner exits during discovery", async () => {
+  await withTempDir(async (rootPath) => {
+    let probes = 0;
+    const holder = http.createServer((request, response) => {
+      if (++probes === 1) {
+        response.setHeader("connection", "close");
+        response.end(JSON.stringify({ service: { machineId: "handoff" } }));
+      } else {
+        holder.close();
+        response.writeHead(503).end();
+      }
+    });
+    holder.listen(0, "127.0.0.1");
+    await once(holder, "listening");
+    const { port } = holder.address();
+    const service = createWwService({
+      host: "127.0.0.1", port, rootPath, machineId: "handoff", token: "fixture",
+      portReclaimAttempts: 0, portStandbyIntervalMs: 20,
+    });
+    try {
+      const info = await service.start();
+      assert.equal(probes, 2);
+      assert.equal(info.port, port);
+    } finally {
+      holder.close();
+      await service.stop();
+    }
+  });
+});

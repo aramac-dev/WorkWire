@@ -10,6 +10,14 @@ import { createRecoveryController } from "../lib/recovery/ww-recovery-controller
 import { createRecoveryClient } from "../lib/recovery/ww-recovery-client.mjs";
 import { createRecoveryArtifacts } from "../lib/recovery/ww-recovery-artifacts.mjs";
 
+async function waitForRunning(controller, jobId) {
+  const deadline = Date.now() + 10_000;
+  while (controller.getStore().getJob(jobId).state !== "running") {
+    if (Date.now() >= deadline) assert.fail("The controller did not accept the offered job.");
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
 async function withController(run, overrides = {}, controllerOverrides = {}) {
   const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "ww-recovery-controller-"));
   const controller = createRecoveryController({
@@ -248,7 +256,7 @@ test("recovery controller reconciles an interrupted result after it already mark
     });
     await agent.next((message) => message.type === "controller.job.offer");
     agent.socket.send(JSON.stringify({ type: "agent.job.accept", jobId: job.id }));
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await waitForRunning(controller, job.id);
     await controller.getStore().transitionJob(job.id, "interrupted", {
       reason: "socket-lost",
       interruptedAt: new Date().toISOString(),
@@ -275,7 +283,7 @@ test("recovery controller reconciles an interrupted result after it already mark
     assert.equal(reconciled.job.result.code, "ERR_WW_RECOVERY_INTERRUPTED");
     assert.ok(reconciled.job.endedAt);
     agent.socket.close();
-  });
+  }, { staleAfterMs: 15_000, offlineAfterMs: 30_000 });
 });
 
 test("recovery controller requests and persists inventory", async () => {
@@ -443,7 +451,7 @@ test("a retry that re-queues a job the agent is still finishing never wedges the
       });
       await agent.next((message) => message.type === "controller.job.offer" && message.job?.id === job.id);
       agent.socket.send(JSON.stringify({ type: "agent.job.accept", jobId: job.id }));
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      await waitForRunning(controller, job.id);
       // Sakura, 2026-12-08: the controller restarted mid-job, the operator's
       // tool retried the interrupted job, and only then did the agent report
       // that same run finished.
@@ -468,5 +476,5 @@ test("a retry that re-queues a job the agent is still finishing never wedges the
     const reoffered = await agent.next((message) => message.type === "controller.job.offer" && message.job?.id === failed.id);
     assert.equal(reoffered.job.id, failed.id);
     agent.socket.close();
-  });
+  }, { staleAfterMs: 15_000, offlineAfterMs: 30_000 });
 });

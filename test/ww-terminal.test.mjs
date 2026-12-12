@@ -167,7 +167,7 @@ test("active operations use the thinker definition", () => {
   const stream = captureStream({ columns: 80 });
   const formatter = createWwTerminalFormatter({
     stream,
-    env: { TERM: "xterm-256color", WW_ANIMATION: "on" },
+    env: { TERM: "xterm-256color", WW_ANIMATION: "on", WW_TERMINAL_ANIMATION_GLYPHS: "unicode" },
     setTimeoutImpl() { return 1; },
     clearTimeoutImpl() {},
   });
@@ -182,7 +182,7 @@ test("Unicode rendering uses stable box and lifecycle glyphs", () => {
     stream: captureStream({ columns: 80 }),
     title: "HINOKI",
     version: "0.1.0",
-    env: { TERM: "xterm-256color" },
+    env: { TERM: "xterm-256color", WW_TERMINAL_STATUS_GLYPHS: "unicode", WW_TERMINAL_ANIMATION_GLYPHS: "unicode" },
   });
   const output = formatter.format("WW service listening on 127.0.0.1:4851");
   assert.equal(formatter.unicode, true);
@@ -196,7 +196,7 @@ test("capability switches are granular", () => {
     stream: captureStream({ columns: 80 }),
     title: "Sakura",
     version: "0.1.0",
-    env: { NO_COLOR: "1", TERM: "xterm-256color" },
+    env: { NO_COLOR: "1", TERM: "xterm-256color", WW_TERMINAL_STATUS_GLYPHS: "unicode" },
   });
   const noColorOutput = noColor.format("WW service ready for Sakura");
   assert.equal(noColor.color, false);
@@ -329,7 +329,7 @@ test("active tree renders stable connectors with independently advancing clocks"
   const timers = [];
   const formatter = createWwTerminalFormatter({
     stream,
-    env: { TERM: "xterm-256color", WW_ANIMATION: "on" },
+    env: { TERM: "xterm-256color", WW_ANIMATION: "on", WW_TERMINAL_ANIMATION_GLYPHS: "unicode" },
     setTimeoutImpl(callback, delay) {
       const timer = { callback, delay, cleared: false };
       timers.push(timer);
