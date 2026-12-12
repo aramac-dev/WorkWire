@@ -478,3 +478,19 @@ test("a retry that re-queues a job the agent is still finishing never wedges the
     agent.socket.close();
   }, { staleAfterMs: 15_000, offlineAfterMs: 30_000 });
 });
+
+test("an offline target retains its queue without blocking release handoff", async () => {
+  await withController(async (controller, info) => {
+    const store = controller.getStore();
+    const targetAgentId = "wwra_offline";
+    const c = await store.createCase({ targetAgentId, goal: "hold until connected" });
+    const j = await store.createJob(c.id, { targetAgentId, steps: [{ id: "step_offline", action: "inventory.collect" }] });
+    assert.equal(controller.hasActiveWork(), false);
+    assert.equal(store.getJob(j.id).state, "queued");
+    const agent = await connectAgent(info, targetAgentId);
+    try {
+      await agent.next(message => message.type === "controller.job.offer" && message.job.id === j.id);
+      assert.equal(controller.hasActiveWork(), true);
+    } finally { agent.socket.close(); }
+  }, { staleAfterMs: 15_000, offlineAfterMs: 30_000 });
+});
