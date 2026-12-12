@@ -126,3 +126,100 @@ Both machines remain running; Sakura is never S5-powered-off per
 `windows/WINDOWS.md`. Operating procedure, acceptance, and recovery rules live
 in `docs/AGENT-OPERATIONS.md`. No secret appears in this record; protected
 local state is the only credential source.
+
+## Paired infrastructure update, 2026-12-12
+
+This entry covers a managed source handoff. The July installer, watchdog
+fault-injection, boot-image and 4 GiB results above remain historical.
+
+* Source commit `faace8b`, version `0.1.0+ww1.19b24f3b4afc`.
+  Release SHA-256 `19b24f3b4afc47596e2e06fd63fa2e86ec9066be209328ddd9c41773b43e744a`,
+  update SHA-256 `c5f0362221fc950e283266f9610482ce65c812fa614cd8d8dfe91e590130f348`.
+  `npm test` passed 371/371 on Linux with Node 22.22.2.
+  `npm run dist:source` in the isolated checkout emitted 380 files,
+  SHA-256 `3ff558178389241447c55480cf8ffa7789b5926e9b239efecaef3894012809fa`.
+  The archive listing contained no mirror conflicts or ad hoc transfers.
+* The permanent mirror delivered the source. The first release guard waited
+  on an invalid offline target from August. We left its durable queue intact,
+  limited the gate to offers that connected agents could accept, checked
+  quiescence and restarted only the managed user unit after both source
+  hashes matched. Seven attached terminals resumed with their original IDs.
+* `hk-pair status` and `hk-pair doctor` work from other projects.
+  Use `hk-pair hash` for bulk verification and `hk-pair ps` for related
+  Windows observations. Both use the existing managed profile.
+* Against 19,085 cases, one exact-goal request returned 335 bytes in 7 ms.
+  Listing all cases for that agent took 376 ms and returned 6,349,724 bytes.
+  Both selected the same case. One scheduled workspace exchange after the
+  change created zero verification jobs versus ten before. Other work in
+  those exchanges differed, so elapsed times are not directly comparable.
+* In the first rollout, 14,815 entries required 2,302 legacy requests
+  (2.73 s via loopback). The new walker took 201–225 ms warm before HTTP
+  serialization. Sakura now pulls one authenticated snapshot per observation.
+  The 5.69 MB leader state file stayed unchanged through idle generations.
+* `node scripts/test-ww-internet-headroom.mjs --managed --json --bytes 268435456`
+  on release 493bcdccd0eb measured 11.66 and 23.96 MiB/s with the existing
+  24 MiB/s aggregate limit. The concurrent internet download retained 92.2%
+  of its bracketing control average. Hash and cleanup passed.
+
+### Host operations
+
+The wired link uses eno1 in nm-shared. Use the route to the live peer,
+not the phone's default route. The FedoraWorkstation zone rejects inbound
+TCP 4851–4853 and UDP 9001–9002 at priority -50, both live and persistent.
+The stale .100 NFS entry is commented in fstab. The independent Sakura-Data
+mount remains unchanged. The existing six-hour health check probes both
+links, services and backup age without creating jobs or waking the peer.
+
+The 03:30 user timer aramac-records-sync runs all eight encrypted sets
+on Sakura-Data in HINOKI. The separate Sunday check handles retention.
+A successful check cannot refresh snapshot age. `aramac-org backup status`
+reports the last full run. Keep restic snapshots on that UUID only.
+The engineering, workwire and operators sets restored sample files exactly
+with `restic dump` piped to `cmp`. A read-only check of 78 snapshots plus
+1% of packs passed. Live journals are file snapshots. Restore to isolation
+and validate before replacing live state. Windows-only files outside the
+mirror are outside these sets. Keep the historical case and conflict files.
+
+### Native verification
+
+The native suite first caught a port ownership race, dnsmasq path conversion,
+a test assuming that 25 ms was enough to persist an acceptance, and Unicode
+fixtures relying on the wrong platform default. The final Windows run used
+the installed Node v22.23.1 as SYSTEM. It passed 360 tests with 11 platform
+skips, zero failures and verified staging cleanup across all 64 tracked files.
+
+```bash
+node scripts/test-ww-windows-physical.mjs --managed --json --files "$(git ls-files 'test/*.test.mjs' | sed 's|^test/||' | paste -sd,)"
+```
+
+The staging job only supplied test dependencies. It did not replace the
+installed recovery agents. The existing SYSTEM and root agents continued
+to provide identity, execution and terminal resumption.
+
+### Idle sample
+
+On HINOKI, take two samples of the exact workwire-ww PID 30 seconds apart.
+Use /proc/PID/stat user and system ticks at 100 Hz and /proc/PID/io
+write_bytes. Use quiet windows without transfers or controller jobs.
+
+| Release | Seconds | One core | Writes |
+| --- | ---: | ---: | ---: |
+| fcaa94ba58ac | 30.06 | 24.62% | 4,896 KiB |
+| 493bcdccd0eb | 30.06 | 4.09% | 48 KiB |
+| 493bcdccd0eb | 30.07 | 3.49% | 48 KiB |
+| 19b24f3b4afc | 30.06 | 3.86% | 48 KiB |
+
+These are short steady-state samples. Transfers, active case output and
+startup can cost more. The second scheduled exchange on the final code
+also completed with zero verification cases. There is no age-based purge.
+
+### Final paired proof
+
+`hk-pair doctor` on HINOKI and the same doctor with the managed Windows
+profile and external controller on Sakura passed 14/14 each.
+`hk-pair exec whoami.exe` identified SYSTEM. From Sakura, the paired CLI
+ran `id -u` on HINOKI and returned 0. The Windows OS boot time was unchanged.
+`node scripts/test-ww-fleet-e2e.mjs --managed --json` passed all 11 checks
+on the final release, including authenticated transfers, rename, deletion,
+conflict preservation, generation barriers and cleanup. Local test output,
+the source archive and samples are under ~/.cache/hk-pair-dev on HINOKI.
