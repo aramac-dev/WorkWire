@@ -44,6 +44,7 @@ function summarizeAgent(agent = {}) {
     root: agent.capabilities?.root === true,
     effectiveUid: agent.capabilities?.effectiveUid ?? null,
     rawShell: agent.capabilities?.rawShell === true,
+    runtime: String(agent.runtime?.hash || "").slice(0, 12),
     remoteAddress: String(agent.remoteAddress || ""),
   };
 }
@@ -65,6 +66,7 @@ const [
   updateModule,
   recoveryConfigModule,
   recoveryClientModule,
+  runtimeIdentityModule,
 ] = await Promise.all([
   import("../lib/ww-config-store.mjs"),
   import("../lib/ww-compat.mjs"),
@@ -73,13 +75,15 @@ const [
   import("../lib/ww-update.mjs"),
   import("../lib/recovery/ww-recovery-config.mjs"),
   import("../lib/recovery/ww-recovery-client.mjs"),
+  import("../lib/recovery/ww-recovery-runtime-identity.mjs"),
 ]);
 
 const config = await configStore.loadWwConfig();
-const [sourceRelease, sourceUpdate, recoveryConfig] = await Promise.all([
+const [sourceRelease, sourceUpdate, recoveryConfig, sourceAgentRuntime] = await Promise.all([
   releaseModule.buildWwReleaseInfo({ baseDir: repoRoot }),
   updateModule.buildWwUpdateSourceInfo({ baseDir: repoRoot }),
   recoveryConfigModule.loadRecoveryConfig(),
+  runtimeIdentityModule.computeRecoveryRuntimeIdentity(path.join(repoRoot, "lib")),
 ]);
 const localHost = ["0.0.0.0", "::", ""].includes(String(config.service.host || ""))
   ? "127.0.0.1"
@@ -140,6 +144,10 @@ const checks = {
   recoveryControllerReachable: agentsResult.ok,
   rootAgentOnline: !expectedRootAgentId || Boolean(expectedRootAgent?.state === "online" && expectedRootAgent.capabilities?.root),
   systemAgentOnline: !expectedSystemAgentId || Boolean(expectedSystemAgent?.state === "online" && expectedSystemAgent.capabilities?.root),
+  // A file-service release does not reinstall the agents; their runtime must
+  // be converged separately and is only current when its code hash matches.
+  rootAgentRuntimeCurrent: !expectedRootAgentId || expectedRootAgent?.runtime?.hash === sourceAgentRuntime.hash,
+  systemAgentRuntimeCurrent: !expectedSystemAgentId || expectedSystemAgent?.runtime?.hash === sourceAgentRuntime.hash,
 };
 const report = {
   ok: Object.values(checks).every(Boolean),
@@ -151,6 +159,7 @@ const report = {
     version: sourceRelease.version,
     hash: sourceRelease.hash,
     updateHash: sourceUpdate.hash,
+    agentRuntimeHash: sourceAgentRuntime.hash,
   },
   local: {
     endpoint: `http://${localHost}:${config.service.port}`,

@@ -565,6 +565,27 @@ test("snapshot and streamed digests are authenticated, complete and portal scope
       }
       assert.deepEqual(await scanRemoteMirrorTree(client, rootPath, true), await scanLocalMirrorTree(rootPath));
       assert.deepEqual(await scanRemoteMirrorTree(client, rootPath, true), await scanRemoteMirrorTree(client, rootPath));
+      // An unchanged tree revalidates as a bodiless 304; a change resends it.
+      const url = `http://127.0.0.1:${port}/v1/mirror-snapshot`;
+      const headers = { authorization: "Bearer fixture", "x-ww-machine-id": "a" };
+      const full = await fetch(url, { headers });
+      assert.equal(full.headers.get("content-encoding"), "gzip");
+      const etag = full.headers.get("etag");
+      const fullBody = await full.text();
+      const unchanged = await fetch(url, { headers: { ...headers, "if-none-match": etag } });
+      assert.equal(unchanged.status, 304);
+      assert.equal(await unchanged.text(), "");
+      assert.equal((await fetch(url, { headers: { ...headers, "if-none-match": "\"other\"" } })).status, 200);
+      assert.equal((await fetch(url, { headers: { authorization: "Bearer bad", "if-none-match": etag } })).status, 401);
+      const revalidated = await client.getMirrorSnapshot();
+      revalidated.rows.pop();
+      assert.deepEqual(await client.getMirrorSnapshot(), JSON.parse(fullBody));
+      await fs.writeFile(path.join(rootPath, "nested", "new.txt"), "x");
+      const changed = await fetch(url, { headers: { ...headers, "if-none-match": etag } });
+      assert.equal(changed.status, 200);
+      assert.notEqual(changed.headers.get("etag"), etag);
+      assert.ok((await changed.json()).rows.some(([name]) => name === "nested/new.txt"));
+      assert.ok((await client.getMirrorSnapshot()).rows.some(([name]) => name === "nested/new.txt"));
       const snapshot = await client.getMirrorSnapshot();
       snapshot.rows.pop();
       await assert.rejects(scanRemoteMirrorTree({ getMirrorSnapshot: () => snapshot }, rootPath, true), /Incomplete/);

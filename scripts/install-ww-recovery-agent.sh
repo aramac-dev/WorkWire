@@ -96,10 +96,16 @@ copy_tree_without_ww_conflicts "$repo_root/lib" "$staging_root/lib"
 cp -a -- "$repo_root/node_modules/ws" "$staging_root/node_modules/ws"
 install -m 0644 "$repo_root/package.json" "$staging_root/package.json"
 install -d -m 0700 /etc/workwire /var/lib/workwire-recovery
-python3 - "$controller_url" "$token" "$config_temporary" <<'PY'
-import json, sys
-with open(sys.argv[3], 'w', encoding='utf-8') as handle:
-    json.dump({'controllerUrl': sys.argv[1], 'token': sys.argv[2], 'mode': 'installed'}, handle, indent=2)
+# An upgrade without --token keeps the installed controller token, so routine
+# reinstalls never need the secret on a command line.
+WW_AGENT_TOKEN="$token" python3 - "$controller_url" "$config_temporary" /etc/workwire/recovery-agent.json <<'PY'
+import json, os, sys
+token = os.environ.get('WW_AGENT_TOKEN', '')
+if not token and os.path.exists(sys.argv[3]):
+    with open(sys.argv[3], encoding='utf-8') as current:
+        token = str(json.load(current).get('token') or '')
+with open(sys.argv[2], 'w', encoding='utf-8') as handle:
+    json.dump({'controllerUrl': sys.argv[1], 'token': token, 'mode': 'installed'}, handle, indent=2)
     handle.write('\n')
 PY
 chmod 0600 "$config_temporary"

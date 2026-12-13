@@ -90,6 +90,11 @@ if (-not (Test-Path -LiteralPath $completerSource -PathType Leaf)) {
 Copy-Item -Force $completerSource $updateScript
 
 # Write the agent configuration read by resolveRecoveryAgentOptions on win32.
+# An upgrade without -Token keeps the installed controller token, so routine
+# reinstalls never need the secret on a command line.
+if (-not $Token -and (Test-Path -LiteralPath $configPath -PathType Leaf)) {
+  $Token = [string]((Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).token)
+}
 $config = [ordered]@{ controllerUrl = $Controller; token = $Token; mode = "installed" }
 # WriteAllText writes UTF-8 without a BOM; Windows PowerShell's Set-Content -Encoding UTF8
 # adds one, which the agent's JSON reader must never see.

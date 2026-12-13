@@ -39,8 +39,9 @@ This interpretation is mandatory even when an operator abbreviates the request.
 ## Routine paired work from HINOKI
 
 `hk-pair` is the managed entry point from any project. `status` emits one
-JSON line with current identities, release agreement, mirror age, free space
-and backup age. `doctor` checks the source hashes. Neither submits a job.
+JSON line with current identities, release agreement, agent runtime agreement
+(`agentsCurrent`), mirror age, free space and backup age. `doctor` checks the
+source hashes and both installed agent runtimes. Neither submits a job.
 Use `hk-pair hash LICENSE Portal/example.bin` to verify up to 128 regular
 files relative to Sakura's WorkWire root in order without creating cases.
 Use `hk-pair exec whoami.exe` for exact argv or `hk-pair ps < checks.ps1`
@@ -52,6 +53,9 @@ Sakura leads the mirror under the current IDs and owns the live state file.
 The follower's state file can be old. Each scan still inspects both trees.
 Peers supporting mirrorSnapshot v1 exchange one authenticated tree response
 instead of one listing per directory. Older peers retain listing traversal.
+The leader revalidates the snapshot with its ETag: an unchanged tree answers a
+bodiless 304, and a changed one is gzip-encoded. Before this, each idle
+observation resent about 3.3 MB, about 530 KiB/s from HINOKI.
 Only changed observations rewrite the state file. Release polling watches
 source directories, rehashes on change and at least every minute, and always
 rehashes candidates. Active jobs, file traffic and recent interactive work
@@ -326,6 +330,18 @@ postcondition to `%ProgramData%\WorkWire\last-recovery-agent-update.json`.
 Completion means this result says `ok: true` and the same stable agent ID
 reconnects online as SYSTEM. Backups remain recoverable under
 `%ProgramData%\WorkWire`.
+
+A file-service release never reinstalls either recovery agent. Each agent
+reports `runtime`, a SHA-256 over its import closure under `lib/`, in every
+hello; `hk-pair doctor` fails `rootAgentRuntimeCurrent` or
+`systemAgentRuntimeCurrent` until that agent runs the current source. On
+2026-12-12 both doctors were green while both agents still ran the July
+release. Both installers keep the installed controller token when no token is
+passed, so an upgrade needs no secret in argv. Upgrade Sakura without a
+download by passing `-NodePath` set to the installed agent's `node.exe`.
+Upgrade HINOKI's root agent from that agent through a transient unit, which
+survives the agent restart:
+`systemd-run --unit ww-agent-upgrade --collect /home/hinoki/WorkWire/scripts/install-ww-recovery-agent.sh install --controller http://127.0.0.1:4852`.
 
 The Windows file service runs an independent companion watchdog. If the exact
 `WorkWire Recovery Agent` task exists but its process is absent, the file plane

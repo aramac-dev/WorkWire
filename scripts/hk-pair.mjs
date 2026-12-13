@@ -71,17 +71,20 @@ async function main() {
     console.log(JSON.stringify(await remote.hashFiles(args)));
     return;
   }
-  const [self, mirror, disk, backup] = await Promise.all([
+  const { computeRecoveryRuntimeIdentity } = await import("../lib/recovery/ww-recovery-runtime-identity.mjs");
+  const [self, mirror, disk, backup, runtime] = await Promise.all([
     here.getInfo().catch(() => null), paired ? remote.getMirrorStatus().catch(() => null) : null,
     fs.statfs(root), fs.readFile(path.join(os.homedir(), ".local/state/aramac/backup.json"), "utf8")
       .then(raw => JSON.parse(raw).repos.disk).catch(() => null),
+    computeRecoveryRuntimeIdentity(path.join(root, "lib")),
   ]);
   const version = self?.versions?.app;
   const same = Boolean(paired && version && self.machineId === localId && info.versions.app === version);
   const age = mirror?.lastCompletedAt ? Math.round((Date.now() - Date.parse(mirror.lastCompletedAt)) / 1000) : null;
-  const ok = Boolean(local && same && mirror?.connected && !mirror.error && age !== null && Math.abs(age) < 120);
+  const agentsCurrent = Boolean(local?.runtime?.hash === runtime.hash && system?.runtime?.hash === runtime.hash);
+  const ok = Boolean(local && same && agentsCurrent && mirror?.connected && !mirror.error && age !== null && Math.abs(age) < 120);
   console.log(JSON.stringify({ ok, hinoki: Boolean(local), sakura: verified ? system.remoteAddress : null,
-    sameRelease: same, version, mirrorAgeSec: age, snapshot: mirror?.snapshotSupported ?? false,
+    sameRelease: same, version, agentsCurrent, mirrorAgeSec: age, snapshot: mirror?.snapshotSupported ?? false,
     homeFreeGiB: Math.floor(disk.bavail * disk.bsize / 2 ** 30),
     backupAgeHours: backup?.last_success ? Math.floor((Date.now()/1000 - backup.last_success)/3600) : null,
     backupError: backup ? Boolean(backup.last_error) : null }));
