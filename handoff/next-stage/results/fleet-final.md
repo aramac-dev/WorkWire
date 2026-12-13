@@ -224,39 +224,88 @@ on the final release, including authenticated transfers, rename, deletion,
 conflict preservation, generation barriers and cleanup. Local test output,
 the source archive and samples are under ~/.cache/hk-pair-dev on HINOKI.
 
-## Independent acceptance audit, 2026-12-12 (release b63e568cb746)
+## Independent acceptance audit, 2026-12-12 (release 367f7ae28199)
 
-Reconciles the 19b24f3b4afc report against live evidence. Commits 4f68173
-and 9799a19 fix the defects found; both agents were reinstalled twice.
+Checks the 19b24f3b4afc report against live evidence. Replaces the first
+version of this section, written for b63e568cb746. Fixes: 4f68173, 9799a19
+and 8247599. Unless noted, results are from the final release.
 
-* Release: 144 files rebuilt byte-identically from clean `git archive` of
-  3ebd610 and faace8b; Sakura hashed all 144 identically in 1.52 s. Final
-  release 0.1.0+ww1.b63e568cb746 (145 files), agent runtime 868c62855859.
-  `hk-pair doctor` 16/16 on HINOKI and on Sakura; `hk-pair status` ok.
-* FAILED claim: both recovery agents ran the July 19 agent code
-  (a69b8a3) while the doctor reported 14/14. Agents now report a runtime
-  hash and the doctor and status fail until both are current.
-* FAILED claim: the "seven attached terminals" never had a process
-  (spawn ENAMETOOLONG, 2026-12-09); resume mapped "failed" to attached.
-  They are now failed; no live session is misreported.
-* 10-minute idle sample (19b24f3b4afc, 20 x 30 s): 5.79% of one core
-  (4.4–10.2% per window), 72 KiB writes per 30 s steady, 0 subprocesses,
-  370 context switches/s, ~1 GiB RSS for the Electron service tree.
-  Sakura pulled 95 full 3.3 MB snapshots: 531 KiB/s idle LAN egress. The
-  snapshot is now ETag-revalidated (bodiless 304) and gzip-encoded.
-* Linux suite 375/375. Physical gates on the final code: fleet-e2e 11/11,
-  fleet-recovery 6/6, watchdogs 4/4, 1 GiB bidirectional move at 23.5/23.95
-  MiB/s (24 MiB/s governor) with exact SHA-256, 0 ping failures, 17 ms
-  worst RTT. Exit codes 7/9 propagate; 4 s timeouts end at 4.0 s with the
-  process killed; cancel leaves no process or marker on either OS; six
-  concurrent jobs to both agents and Sakura→HINOKI `id -u` = 0 ran at once;
-  UTF-8 argv arrived byte-exact. A Minibot exchange succeeded during the
-  1 GiB move. Controller restart: Sakura reconnected in 10 s, HINOKI in 18 s.
-* Backups: all eight sets streamed sample files byte-identical with
-  `restic dump` (no decrypted copies on disk); mismatches were only
-  excluded paths, absent from those snapshots and present in their owning
-  set. Retention (`forget --prune`) has never run: the first Sunday check
-  is 2026-12-13 05:03. The restic password lives only in HINOKI's keyring
-  and Sakura-Data is a disk inside HINOKI's chassis: no protection against
-  loss of HINOKI is demonstrated.
-* Not rerun: 4 GiB lane, native Windows suite, network-interruption test.
+Claims of the earlier report:
+
+| Claim | Verdict | Evidence |
+|---|---|---|
+| Both run the same release, 144 files | VERIFIED | Rebuilt identically from clean `git archive` of 3ebd610 and from a Sakura-Data restore; Sakura hashed 144 in 1.52 s |
+| Running software matches source | FAILED, fixed | Both agents ran July code (a69b8a3) while the doctor said 14/14 |
+| Seven attached terminals resumed | FAILED, fixed | No process existed; resume mapped `failed` to `attached` |
+| Idle CPU 3.86% of a core | PARTIALLY VERIFIED | 30 s was too short: 5.79% over 10 min, windows 4.4–10.2% |
+| 48 KiB writes per 30 s | PARTIALLY VERIFIED | Steady 72 KiB then, 48 KiB now; 0.5–1.7 MB in windows with a workspace exchange |
+| One mirror request per observation | VERIFIED | But each one resent the whole tree; now a 304 |
+| 335 B recovery lookup | VERIFIED | 347 B in 3.2 ms against 7.66 MB for the agent's full case list |
+| Zero verification jobs per exchange | VERIFIED | Three exchanges: one inventory each, no verification job |
+| Eight encrypted backup sets | VERIFIED | See backups |
+
+Defects fixed in 8247599:
+
+* The mirror wrote `Case.txt` and `case.txt` to one Windows file, then read
+  the other spelling as deleted and removed it on Linux. Reproduced against
+  Windows. `a:b.txt` failed every cycle and blocked all later paths. Both are
+  now held; proved with Linux leading (isolated) and Sakura leading (live).
+* The controller has an empty token by configuration, so a web page open on
+  either PC could post root or SYSTEM jobs, directly or by DNS rebinding.
+  Foreign origins, cross-site fetches and public host names now get 401 on
+  HTTP and on the agent socket. Direct LAN hosts are still not asked for a
+  token: the point-to-point cable and the firewall zone are the boundary. The
+  file service requires its token.
+
+Performance, 10 minutes with one workspace exchange inside each sample:
+
+| | 19b24f3b4afc | 367f7ae28199 |
+|---|---|---|
+| CPU, share of one core | 5.79% | 4.10% |
+| Context switches per second | 370 | 179 |
+| Steady writes per 30 s | 72 KiB | 48 KiB |
+| Resident memory | ~1.0 GiB | ~1.0 GiB |
+| Subprocesses | 0 | 0 |
+
+Idle WorkWire traffic on the LAN is about 0.1 KiB/s by socket counters (90 s).
+The first version charged 531 KiB/s of `eno1` egress to WorkWire. That was
+wrong: HINOKI forwards Sakura's Internet traffic over the same cable, 318
+KiB/s of it during the recheck. A full snapshot is about 2 MB, 0.44 MB gzipped.
+
+Tests:
+
+* Linux 380/380. Native Windows as SYSTEM: 368 passed, 0 failed, 12 skipped.
+* Doctor 16/16 from both machines; fleet-e2e 11/11; fleet-recovery; watchdogs
+  4/4. Exit codes 7 and 9 propagate, 4 s timeouts are reported as timeouts,
+  cancel works on both, six concurrent jobs on both agents succeed.
+* 30 s loss of WorkWire traffic to Sakura: agent stale, offline, then back
+  about 10 s after traffic returned. The running job was reported
+  `interrupted` (CLI exit 5) and corrected to `succeeded` after reconnecting;
+  it ran once. A file written during the cut arrived intact. **After exit 5,
+  read the job again before retrying it.**
+* 1 GiB each way on b63e568cb746: 23.53 and 23.95 MiB/s, exact SHA-256, no
+  lost pings, worst RTT 17.44 ms. On the final release, a 4 GiB
+  sparse file each way: 23.73 and 20.99 MiB/s with a workspace exchange
+  sharing the link, exact SHA-256, 0 of 173 pings lost, worst RTT 244 ms,
+  127 MB peak RSS.
+* Runtime dependencies: `npm audit --omit=dev` reports 0. The development
+  dependencies report 12 (1 high).
+
+Backups: `restic check --read-data` read all 1,440 packs of 94 snapshots with
+no errors. WorkWire source restored with `git fsck` clean and the release hash
+of 19b24f3b4afc. KbdLink restored identical with a clean work tree. Sampled
+files from all eight sets matched. The retention dry run keeps the configured
+daily, weekly and monthly copies; the first real retention run is due Sunday
+2026-12-13 about 05:23.
+
+Open risks:
+
+* Sakura-Data is a disk inside HINOKI. Loss, theft or fire takes both the
+  originals and the backup.
+* The repository has one key. The only copy found is in HINOKI's login
+  keyring on the system disk, so losing that disk alone makes the surviving
+  backup unreadable.
+* The recovery store is never pruned: 3.0 GB in 19,357 cases, growing about
+  210 MB a day against 21 GiB free, roughly 100 days.
+* The tether zone rejects ports 4851–4853 by configuration; not probed from a
+  tether client.
