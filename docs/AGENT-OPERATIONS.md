@@ -95,7 +95,7 @@ starts and then hourly, in batches, without delaying agent traffic.
 - Never archived: queued, leased, running or interrupted jobs; running or
   stopped cases; uploads named by such a job; any upload younger than a day.
   Unreferenced uploads, atomic-write temporaries older than an hour, exited
-  terminal sessions after 14 days and continuity records past their bound are
+  terminal sessions after 3 days and continuity records past their bound are
   removed. Continuity keeps the newest inventory per machine plus ten from the
   last 14 days, case records for 30 days and other observations for 180 days,
   and compacts on the first sweep and daily.
