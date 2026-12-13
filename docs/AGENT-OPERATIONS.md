@@ -40,7 +40,8 @@ This interpretation is mandatory even when an operator abbreviates the request.
 
 `hk-pair` is the managed entry point from any project. `status` emits one
 JSON line with current identities, release agreement, agent runtime agreement
-(`agentsCurrent`), mirror age, free space and backup age. `doctor` checks the
+(`agentsCurrent`), mirror age, names the mirror is holding (`heldNames`), free
+space and backup age. `doctor` checks the
 source hashes and both installed agent runtimes. Neither submits a job.
 Use `hk-pair hash LICENSE Portal/example.bin` to verify up to 128 regular
 files relative to Sakura's WorkWire root in order without creating cases.

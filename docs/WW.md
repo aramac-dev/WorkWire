@@ -114,6 +114,8 @@ These root names are excluded from the portal-scope API and background mirror:
 - `node_modules/`
 - `runtime/`
 
+When either computer runs Windows, some Linux names cannot exist on both sides: names that differ only by case (`Case.txt`, `case.txt`) and names containing `< > : " | ? * \` or control characters. The mirror holds them where they are. It never copies, overwrites or deletes them, keeps the directories that contain them, and syncs everything else. `hk-pair status` counts them in `heldNames`; rename one to release it.
+
 Atomic upload artifacts are hidden at every depth. If both computers change the same path between mirror cycles, the newer modification wins; an exact-time tie is resolved by stable machine ID ordering. Before replacement, WorkWire preserves the losing content beside the original as `<name> (WW conflict <id>-<time>)<extension>` and then synchronizes that conflict copy too.
 
 The desk also supports explicit copy or move operations with rename, overwrite, or skip behavior. Keyboard shortcuts are:

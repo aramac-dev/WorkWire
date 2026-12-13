@@ -9,6 +9,7 @@ import {
   createWwMirror,
   isMirrorLeader,
   planMirrorActions,
+  planWindowsPairActions,
   scanLocalMirrorTree,
   scanRemoteMirrorTree,
 } from "../lib/ww-mirror.mjs";
@@ -618,4 +619,65 @@ test("idle cycles do not rewrite state, including after an identical two-sided e
       assert.equal((await fs.stat(statePath)).mtimeMs, 1000000);
     } finally { await mirror.stop(); }
   });
+});
+
+test("names that differ only by case are held, never collapsed into one file or deleted", () => {
+  const upper = record("file", 5, 1000);
+  const lower = record("file", 5, 2000);
+  const other = record("file", 1, 1000);
+  // The real sequence: Case.txt was already shared when case.txt appeared.
+  const local = new Map([["Case.txt", upper], ["case.txt", lower], ["other.txt", other]]);
+  const remote = new Map([["Case.txt", upper]]);
+  const planned = planWindowsPairActions({
+    local, remote, previousLocal: new Map([["Case.txt", upper]]), previousRemote: new Map(remote), caseSensitiveTrees: [local],
+  });
+  assert.deepEqual(planned.held, ["Case.txt", "case.txt"]);
+  assert.deepEqual(planned.actions.map(({ type, path: name }) => [type, name]), [["copy", "other.txt"]]);
+
+  // State written by the old release already lists both spellings.
+  const damaged = planWindowsPairActions({
+    local, remote: new Map([["case.txt", lower], ["other.txt", other]]), previousLocal: new Map(local), previousRemote: new Map(local), caseSensitiveTrees: [local],
+  });
+  assert.deepEqual(damaged.actions, []);
+
+  // Renaming one releases both.
+  const renamed = new Map([["Case.txt", upper], ["case-2.txt", lower]]);
+  const released = planWindowsPairActions({ local: renamed, remote, caseSensitiveTrees: [renamed] });
+  assert.deepEqual(released.held, []);
+  assert.deepEqual(released.actions.map(({ path: name }) => name), ["case-2.txt"]);
+});
+
+test("a name Windows refuses never blocks other paths or loses its directory", () => {
+  const dir = record("directory");
+  const file = record("file", 3, 1000);
+  const local = new Map([["keep", dir], ["keep/a:b.txt", file], ["zz.txt", file]]);
+  const first = planWindowsPairActions({ local, remote: new Map(), caseSensitiveTrees: [local] });
+  assert.deepEqual(first.held, ["keep/a:b.txt"]);
+  assert.deepEqual(first.actions.map(({ path: name }) => name).sort(), ["keep", "zz.txt"]);
+
+  // Windows deletes the shared directory while Linux still holds the file.
+  const shared = new Map([["keep", dir]]);
+  const deleted = planWindowsPairActions({
+    local, remote: new Map([["zz.txt", file]]), previousLocal: new Map([...shared, ["zz.txt", file]]),
+    previousRemote: new Map([...shared, ["zz.txt", file]]), caseSensitiveTrees: [local],
+  });
+  assert.deepEqual(deleted.actions.map(({ type, from, path: name }) => [type, from, name]), [["copy", "local", "keep"]]);
+});
+
+test("a pair without a Windows machine keeps case-only siblings in sync", () => {
+  const file = record("file", 3, 1000);
+  const local = new Map([["Case.txt", file], ["case.txt", file]]);
+  const planned = planWindowsPairActions({ local, remote: new Map(), caseSensitiveTrees: [] });
+  assert.deepEqual(planned.held, []);
+  assert.equal(planned.actions.length, 2);
+});
+
+test("a snapshot row Windows cannot name is reported instead of aborting the observation", async () => {
+  const unrepresentable = new Set();
+  const client = { getMirrorSnapshot: async () => ({
+    version: 1, rootPath: "/srv/WorkWire", count: 3, rows: [["a\\b.txt", "file", 1, 1], ["c:d.txt", "file", 1, 1], ["ok.txt", "file", 1, 1]],
+  }) };
+  const records = await scanRemoteMirrorTree(client, "/srv/WorkWire", true, unrepresentable);
+  assert.deepEqual([...records.keys()], ["ok.txt"]);
+  assert.deepEqual([...unrepresentable].sort(), ["a\\b.txt", "c:d.txt"]);
 });

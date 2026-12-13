@@ -115,6 +115,8 @@ Important behavior:
 
 The optional recovery token is configured with `WW_RECOVERY_TOKEN` or `controller.json`; an explicitly empty token is supported. It protects the recovery API, artifacts, SSE, and agent socket. PXE boot artifacts remain fetchable by firmware/iPXE, which cannot reliably add the bearer header. This is why the recovery network must remain private.
 
+With an empty token, every host that can reach port 4852 can run root and SYSTEM jobs: the wired LAN and its firewall zone are the only boundary. The controller still refuses requests that come from a web page: a foreign `Origin`, a cross-site fetch, or a public `Host` name returns 401, on HTTP and on the agent socket. Use an IP address, a bare host name or a `.local` name to reach it.
+
 ## Wake-on-LAN
 
 ```bash

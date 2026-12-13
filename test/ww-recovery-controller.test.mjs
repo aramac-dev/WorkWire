@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
 import net from "node:net";
 import { once } from "node:events";
 import { WebSocket } from "ws";
@@ -493,4 +494,42 @@ test("an offline target retains its queue without blocking release handoff", asy
       assert.equal(controller.hasActiveWork(), true);
     } finally { agent.socket.close(); }
   }, { staleAfterMs: 15_000, offlineAfterMs: 30_000 });
+});
+
+test("a tokenless controller serves direct clients but never a web page's requests", async () => {
+  const { isDirectClientRequest } = await import("../lib/recovery/ww-recovery-controller.mjs");
+  for (const host of ["127.0.0.1:4852", "192.168.8.104:4852", "[::1]:4852", "localhost:4852", "HINOKI:4852", "hinoki.local:4852"]) {
+    assert.equal(isDirectClientRequest({ host }), true, host);
+  }
+  assert.equal(isDirectClientRequest({ host: "rebound.example.com:4852" }), false);
+  assert.equal(isDirectClientRequest({ host: "127.0.0.1:4852", origin: "null" }), false);
+  assert.equal(isDirectClientRequest({ host: "127.0.0.1:4852", origin: "http://127.0.0.1:4852" }), true);
+  assert.equal(isDirectClientRequest({ host: "127.0.0.1:4852", "sec-fetch-site": "cross-site" }), false);
+
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ww-controller-browser-"));
+  const controller = createRecoveryController({ config: { stateDir: root, host: "127.0.0.1", port: 0, bootHost: "127.0.0.1", bootPort: 0 } });
+  try {
+    const info = await controller.start();
+    assert.ok(await createRecoveryClient({ url: info.localUrl }).getInfo());
+    const request = (headers, method = "GET") => new Promise((resolve, reject) => {
+      const call = http.request(`${info.localUrl}/v1/recovery/${method === "POST" ? "jobs" : "agents"}`, { method, headers }, (response) => {
+        response.resume().once("end", () => resolve(response.statusCode));
+      }).once("error", reject);
+      call.end(method === "POST" ? "{}" : undefined);
+    });
+    assert.equal(await request({}), 200);
+    assert.equal(await request({ host: "rebound.example.com" }), 401);
+    assert.equal(await request({ origin: "https://example.com", "content-type": "text/plain" }, "POST"), 401);
+    const socketStatus = (headers) => new Promise((resolve) => {
+      const socket = new WebSocket(`${info.localUrl.replace("http", "ws")}/v1/recovery/socket`, { headers });
+      socket.once("open", () => { socket.terminate(); resolve(101); });
+      socket.once("unexpected-response", (_, response) => resolve(response.statusCode));
+      socket.once("error", () => resolve("error"));
+    });
+    assert.equal(await socketStatus({}), 101);
+    assert.equal(await socketStatus({ origin: "https://example.com" }), 401);
+  } finally {
+    await controller.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

@@ -85,6 +85,7 @@ async function main() {
   const ok = Boolean(local && same && agentsCurrent && mirror?.connected && !mirror.error && age !== null && Math.abs(age) < 120);
   console.log(JSON.stringify({ ok, hinoki: Boolean(local), sakura: verified ? system.remoteAddress : null,
     sameRelease: same, version, agentsCurrent, mirrorAgeSec: age, snapshot: mirror?.snapshotSupported ?? false,
+    heldNames: mirror?.heldCount ?? 0,
     homeFreeGiB: Math.floor(disk.bavail * disk.bsize / 2 ** 30),
     backupAgeHours: backup?.last_success ? Math.floor((Date.now()/1000 - backup.last_success)/3600) : null,
     backupError: backup ? Boolean(backup.last_error) : null }));
