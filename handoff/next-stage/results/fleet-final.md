@@ -309,3 +309,173 @@ Open risks:
   210 MB a day against 21 GiB free, roughly 100 days.
 * The tether zone rejects ports 4851–4853 by configuration; not probed from a
   tether client.
+
+## Storage closure, 2026-12-13 (release 25dfb1adadeb)
+
+Commits `c5b81e0` and `7e473ac` on `gg/main-sync-20260802-011430`. Release
+`0.1.0+ww1.25dfb1adadeb` runs on both PCs. The agent runtime is `69efceb237b9`,
+and both agents were reinstalled onto it. The intermediate `a47b96838e62` ran
+the first sweep. "Sanitize" meant storage cleanup and growth control only.
+No credential, token or key was touched.
+
+### Recovery store
+
+Before the release (367f7ae28199):
+
+* 5,404 MiB in total.
+* `cases`: 2,714 MiB in 19,536 cases, 19,528 of them `open`. Every case
+  created by `POST /jobs` stayed open after its job finished.
+* `uploads`: 844 MiB in 485 records.
+* Continuity: 171 MB journal with 15,582 records, 15,031 of them case events
+  whose ID `recovery:<seq>` collided across cases.
+* `interactive`: 1,700 sessions in a 1.1 MB `state.json` that is rewritten on
+  every terminal event.
+* `boot`: 1,655 MiB of PXE images (kept).
+* 1,954 cases were created in the previous day, about 210 MB a day.
+
+Each routine job wrote six files: a case journal, a per-job journal,
+`job.json`, `result.json` (a copy of `job.json`'s result), `stdout.log` (a
+copy of the output events) and an empty `artifacts/`. A typical Minibot
+exchange took about 38 fsynced writes. Every step event, including each output
+chunk, rewrote `case.json`.
+
+The fix:
+
+* A case created for one job (`metadata.lifecycle: "job"`) completes or fails
+  with its job and reopens on retry.
+* An hourly sweep runs in batches. It archives settled cases into one line per
+  case in `recovery/history/DAY.jsonl.gz`, removes unreferenced uploads and
+  stale temporaries, prunes exited terminals and bounds continuity.
+* Detail windows: 24 h when every job succeeded, 14 days otherwise. History is
+  kept for 180 days.
+* Evidence for the windows: across all 19,519 cases, no Minibot goal repeated
+  more than an hour after it succeeded (median 36 s, p90 11 min). The only
+  multi-day repeats were generic `exec`/`shell`/`Put` goals that nothing looks
+  up.
+* Archived IDs still answer `GET /jobs/ID` and `GET /cases/ID` with
+  `archived: true`. Exact-goal lookup returns only live cases.
+* Never archived: queued, running and interrupted work; running or stopped
+  cases; uploads a live job names.
+* A job now writes `job.json` and appends to the case journal only, and step
+  events no longer rewrite `case.json`.
+
+First live sweep (04:08:51Z): 17,485 cases archived, 217 uploads and 12 stray
+files removed, continuity compacted from 15,582 to 102 records (171 MB to
+8.3 MB). It ran in 41.7 s and freed 3,310 MiB. The follow-up release's first
+sweep pruned 324 exited sessions older than three days.
+
+| | Before | After |
+|---|---:|---:|
+| Recovery store | 5,404 MiB | 1,947 MiB |
+| Excluding PXE boot images | 3,749 MiB | 292 MiB |
+| Cases (live) | 19,536 | 2,070 (24 h window) |
+| Archived history | none | 1.8 MiB for 17,485 cases |
+| Uploads | 844 MiB | 17 MiB |
+| Continuity journal | 171 MB | 8.3 MB |
+| Interactive state.json | 1.1 MB | 0.88 MB (shrinks as sessions pass 3 days) |
+| Files per routine job | 6 + 4 directories | 3 + 3 directories |
+| Store restart index (offline copy) | 5.8 s warm, 21.5 s cold | 0.64 s |
+
+Expected growth: live cases plateau at one day of routine work (about 2,000
+cases, 80–200 MiB) plus two weeks of failures. History grows about 0.3 MiB a
+day and is capped by its 180-day horizon at about 55 MiB. The store therefore
+stays near 1.9–2.1 GiB, 1.66 GiB of it boot images. Before this release it
+grew without bound at about 210 MB a day.
+
+`hk-pair status` reports `recovery` (size, areas, live and last-day cases,
+jobs, uploads, history days, last sweep). `hk-pair prune` is the dry run;
+`hk-pair prune --apply` runs the sweep now.
+
+### Resources
+
+* Controller RSS: 671 MiB before, 338 MiB after (11 minutes after restart).
+* Continuity load: 9.5 s and 790 MiB before, 341 ms and 14 MiB of heap
+  after (offline copy).
+* Exact-goal lookup: 3.2–7 ms before, 1.3 ms after (375 B response).
+* Full agent case list: 7.66 MB in 376 ms before, 2.5 MB in 38 ms after.
+* CPU and disk writes were not re-measured cleanly. The after sample
+  (6.0 %, 8.1 MiB in 120 s) overlapped an agent reconnect and a terminal
+  session, so it cannot be compared with the 3.84 % / 184 KiB idle
+  baseline.
+
+### Interrupted commands
+
+`hk-pair exec` and `hk-pair ps` keep following a job for up to three minutes.
+They wait through transient controller errors and through an `interrupted`
+state until the controller reconciles it, and they never resubmit. Exit 5
+remains only for a job that was not reconciled.
+
+Physical proof, 04:21:15Z: ran `hk-pair exec ping.exe -n 60 127.0.0.1` on
+Sakura and dropped Sakura's traffic to tcp/4852 for 32 s. The job went
+`interrupted` (agent-heartbeat-timeout), then `running`, then `succeeded`.
+It stayed on attempt 1, returned all 60 replies and exited 0, so it ran
+once.
+
+### Backup disk
+
+HINOKI's backup disk was relabelled `Hinoki-Backup` and is mounted at
+`/mnt/hinoki-backup`: same UUID `dcb84b9a-5a0c-455d-aea3-657a2ea2bb0e`, same
+restic repository. The mountpoint move ran through `aramac-org migrate apply`,
+receipt `ledger/1797133452-wave12-hinoki-backup.json` (HQ `155432a`). fstab,
+`registry/backup.toml`, the owner rule, HQ docs and the health check were
+repointed. `aramac-org validate` reports 0 errors.
+
+A full run of all eight sets on the new path took 74 s, before any cleanup.
+`restic check` reported no errors over 102 snapshots. Every set has a 00:45
+snapshot, the `workwire` set included, so it holds the pre-cleanup store.
+`hk-pair status` reports `backupAgeHours: 0`. No active path names
+`/mnt/sakura-data`.
+
+The scheduled `aramac-backup-check` (Sundays 05:00 local plus up to 30 min;
+`forget --prune`, then `check`) had not run at closure. `last_check` is 0, so
+the check is **pending**. A dry run of its forget policy keeps 46 snapshots
+across all eight sets and `wave0-baseline`, and removes 56.
+
+### Leftovers
+
+* Tixati: its launcher needed Sakura's retired Fedora NFS share
+  (`/mnt/sakura`), where its incomplete pieces also lived. It was last used
+  2026-07-21. The launcher and desktop entry moved to
+  `~/.local/share/retired/tixati` with restore notes. Settings and the
+  program are untouched, `/mnt/sakura` was removed and the commented fstab
+  line is marked retired.
+* Tether isolation, verified from the phone with `hk-phone` on the tether
+  network: TCP 4851, 4852 and 4853 on 192.168.42.234 fail to connect (curl
+  exit 7). ICMP and a control listener on 18765 answer (HTTP 200). The rules
+  are the FedoraWorkstation zone's priority -50 rejects.
+* Development dependencies: unchanged at 12 (1 high). Every remaining fix is
+  semver-major: `tar` 8 under electron-builder, or electron-builder 24. They
+  are build-time only; `npm audit --omit=dev` reports 0.
+* GitHub: `main` was fast-forwarded to this closure commit, without force.
+
+### Tests on 25dfb1adadeb
+
+* Linux suite: 387/387.
+* Native Windows suite as SYSTEM: 375 passed, 12 skipped, 0 failed
+  (Node v22.23.1).
+* Fleet doctor: 16/16 on HINOKI and on Sakura.
+* Fleet e2e: 11/11. Fleet recovery: 6/6. Watchdogs: 4/4.
+* Minibot: two workspace runs on the new code (04:08 and 04:20), 26 cases,
+  all `completed`. The service exited 0.
+* `hk-pair prune` dry run: 22 ms; it plans the 10 cases past 24 h.
+* Agents are current on runtime `69efceb237b9`. 7e473ac did not change the
+  runtime hash.
+
+### Accepted by design (not defects)
+
+HINOKI hosts the controller and the backup; losing HINOKI loses both. There is
+no off-site copy, by owner rule. The controller takes no token on the direct
+cable and the tether zone rejects its ports. Requests from browser origins
+are refused.
+
+### Unresolved
+
+* The backup retention check is pending; see above.
+* Development dependency upgrades (semver-major); see above.
+* Interactive `state.json` (0.9 MB) is rewritten on every terminal event.
+  Sakura opens about 240 sessions a day. The size is bounded by the 3-day
+  prune, but it is the largest remaining routine writer.
+* One job queued in August with target `undefined` is kept, because queued
+  work is protected. It never runs.
+* CPU and write rate after the change were not measured cleanly; see
+  Resources.
