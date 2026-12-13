@@ -13,7 +13,7 @@ import { createRecoveryAgent } from "../lib/recovery/ww-recovery-agent.mjs";
 import { createRecoveryExecutor } from "../lib/recovery/ww-recovery-executor.mjs";
 import { createRecoveryActionRegistry } from "../lib/recovery/ww-recovery-actions.mjs";
 import { createRecoveryConsoleLauncher } from "../lib/recovery/ww-recovery-console.mjs";
-import { createInteractiveAgentRuntime } from "../lib/recovery/ww-recovery-interactive.mjs";
+import { createInteractiveAgentRuntime, createRecoveryInteractiveController } from "../lib/recovery/ww-recovery-interactive.mjs";
 import { runRecoveryCli } from "../lib/recovery/ww-recovery-cli.mjs";
 
 async function waitFor(task, timeoutMs = 5_000) {
@@ -229,4 +229,74 @@ test("Windows interactive adapter selects exact winpty/PowerShell argv and expos
   assert.equal(fallbackLaunches[0].file, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
   assert.deepEqual(fallbackLaunches[0].args, ["-NoLogo", "-NoExit"]);
   await fallback.stop();
+});
+
+test("a Windows session whose spawn fails after creation is failed, not attached, across resume", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ww-interactive-spawnfail-"));
+  let runtime = null;
+  const controller = createRecoveryInteractiveController({
+    stateDir: root,
+    store: { getCase: () => null, appendCaseEvent: async () => {} },
+    sendToAgent: (agentId, message) => { setImmediate(() => void runtime.handle(message)); return true; },
+    isAgentOnline: () => true,
+  });
+  await controller.init();
+  runtime = createInteractiveAgentRuntime({
+    platform: "win32",
+    send: (message) => void controller.handleAgentMessage("wwra_windows", message),
+    executor: { async resolveTool(name) { return name === "powershell" ? "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" : ""; } },
+    spawnImpl() {
+      // Node reports this Windows CreateProcess failure asynchronously, with no pid.
+      const child = new EventEmitter();
+      child.stdin = new PassThrough();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      setImmediate(() => child.emit("error", Object.assign(new Error("spawn ENAMETOOLONG"), { code: "ENAMETOOLONG" })));
+      return child;
+    },
+  });
+  try {
+    const session = await controller.openSession({ agentId: "wwra_windows", cwd: "C:\\" });
+    assert.equal(session.pid ?? null, null);
+    const failed = await waitFor(async () => (controller.getSession(session.id).state === "failed" ? controller.getSession(session.id) : null));
+    assert.equal(failed.error.code, "ENAMETOOLONG");
+    await controller.reconnect(session.id);
+    assert.equal(controller.getSession(session.id).state, "failed");
+    const reconnected = await controller.reconnectAgent("wwra_windows");
+    assert.deepEqual(reconnected, []);
+  } finally {
+    await runtime.stop();
+    await controller.close?.();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a session whose agent restarted is failed with NOT_FOUND, not attached", {
+  skip: process.platform === "win32" ? "Uses the Linux agent runtime; the controller rule is platform independent." : false,
+}, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ww-interactive-lost-"));
+  const controller = createRecoveryController({ config: { stateDir: path.join(root, "controller"), host: "127.0.0.1", port: 0, bootHost: "127.0.0.1", bootPort: 0, heartbeatMs: 100, staleAfterMs: 500, offlineAfterMs: 1_000 } });
+  const info = await controller.start();
+  const executor = createRecoveryExecutor();
+  const inventory = { collect: async () => ({ collectedAt: new Date().toISOString(), system: { platform: "linux" }, block: { devices: [] }, errors: [] }) };
+  const start = () => createRecoveryAgent({ controllerUrl: info.localUrl, id: "wwra_terminal_lost", stateDir: path.join(root, "agent"), installedIdPath: path.join(root, "agent-id"), executor, inventory, registry: createRecoveryActionRegistry({ executor, inventory }), reconnectDelays: [25, 50] });
+  let agent = start();
+  try {
+    await agent.start();
+    const client = createRecoveryClient({ url: info.localUrl });
+    const live = await client.openSession({ agentId: "wwra_terminal_lost", cwd: root, argv: ["/bin/bash", "--noprofile", "--norc", "-i"] });
+    assert.equal((await client.getSession(live.id)).state, "attached");
+    await agent.stop("simulated agent restart");
+    agent = start();
+    await agent.start();
+    const lost = await waitFor(async () => {
+      const record = await client.getSession(live.id);
+      return record.state === "failed" ? record : null;
+    });
+    assert.equal(lost.error.code, "ERR_WW_RECOVERY_NOT_FOUND");
+  } finally {
+    await agent.stop();
+    await controller.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

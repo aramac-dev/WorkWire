@@ -60,6 +60,8 @@ Only changed observations rewrite the state file. Release polling watches
 source directories, rehashes on change and at least every minute, and always
 rehashes candidates. Active jobs, file traffic and recent interactive work
 defer automatic handoff. Idle terminals resume through their installed agents.
+A terminal whose process never started, or whose agent restarted after it
+opened, is `failed` and never reported as attached; open a new session.
 
 ## Desired fleet state
 
@@ -341,7 +343,8 @@ passed, so an upgrade needs no secret in argv. Upgrade Sakura without a
 download by passing `-NodePath` set to the installed agent's `node.exe`.
 Upgrade HINOKI's root agent from that agent through a transient unit, which
 survives the agent restart:
-`systemd-run --unit ww-agent-upgrade --collect /home/hinoki/WorkWire/scripts/install-ww-recovery-agent.sh install --controller http://127.0.0.1:4852`.
+`systemd-run --unit ww-agent-upgrade --collect /bin/bash /home/hinoki/WorkWire/scripts/install-ww-recovery-agent.sh install --controller http://127.0.0.1:4852`.
+SELinux refuses a unit that executes the script from the home directory directly.
 
 The Windows file service runs an independent companion watchdog. If the exact
 `WorkWire Recovery Agent` task exists but its process is absent, the file plane
