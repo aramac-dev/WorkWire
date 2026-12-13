@@ -64,6 +64,45 @@ defer automatic handoff. Idle terminals resume through their installed agents.
 A terminal whose process never started, or whose agent restarted after it
 opened, is `failed` and never reported as attached; open a new session.
 
+`hk-pair exec` and `hk-pair ps` follow their job through a controller restart
+or a lost agent link for up to three minutes. An `interrupted` job is held
+until its agent reconnects and the controller reconciles it, so the command
+returns the real result and the job runs once. Exit 5 still means the job was
+not reconciled: read it again before any retry.
+
+### Recovery storage retention
+
+`hk-pair status` reports the recovery store under `recovery`: size, live case
+and job counts, cases created in the last day and the last retention sweep.
+`hk-pair prune` prints the retention plan without changing anything;
+`hk-pair prune --apply` runs it now. The controller sweeps a minute after it
+starts and then hourly, in batches, without delaying agent traffic.
+
+- A case created for one job (`metadata.lifecycle: "job"`, every `POST /jobs`
+  without a case and every fleet target) completes or fails with its job and
+  reopens if a failed job is retried.
+- A settled case keeps full detail for 24 hours when every job succeeded and
+  14 days otherwise, then becomes one compact line in
+  `recovery/history/DAY.jsonl.gz` (the UTC day of its creation, encoded in the
+  case and job IDs). That line keeps the goal, target, states, timing, job
+  metadata including Minibot fingerprints, exit codes and failure tails.
+  History is kept for 180 days.
+- `GET /jobs/ID` and `GET /cases/ID` answer archived IDs with `archived: true`
+  and no events. Live listings, including exact-goal lookup, return only live
+  cases, so a fingerprint older than its window runs again instead of being
+  reused without output. On 2026-12-13 no Minibot goal repeated more than an
+  hour after it succeeded.
+- Never archived: queued, leased, running or interrupted jobs; running or
+  stopped cases; uploads named by such a job; any upload younger than a day.
+  Unreferenced uploads, atomic-write temporaries older than an hour, exited
+  terminal sessions after 14 days and continuity records past their bound are
+  removed. Continuity keeps the newest inventory per machine plus ten from the
+  last 14 days, case records for 30 days and other observations for 180 days,
+  and compacts on the first sweep and daily.
+- A job writes one journal: the case's `events.jsonl`. `job.json` holds the
+  result; the former `result.json`, `stdout.log`, `stderr.log` and per-job
+  journal were copies. Step output no longer rewrites `case.json`.
+
 ## Desired fleet state
 
 | Property | HINOKI Linux | Sakura Windows |

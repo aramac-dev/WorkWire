@@ -533,3 +533,37 @@ test("a tokenless controller serves direct clients but never a web page's reques
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("controller tags job cases, reports storage, plans retention and serves archived jobs", async () => {
+  await withController(async (controller, info) => {
+    const client = createRecoveryClient({ url: `http://127.0.0.1:${info.port}` });
+    const job = await client.createJob({
+      targetAgentId: "wwra_storage", goal: "storage probe", mode: "unrestricted",
+      steps: [{ id: "exec_1", action: "command.exec", params: { argv: ["true"] } }],
+    });
+    const store = controller.getStore();
+    assert.equal(store.getCase(job.caseId).metadata.lifecycle, "job");
+    await store.transitionJob(job.id, "canceled");
+    assert.equal(store.getCase(job.caseId).state, "failed");
+
+    const storage = await client.getStorage({ refresh: true });
+    assert.equal(storage.cases, 1);
+    assert.ok(storage.bytes > 0 && storage.areas.cases.files >= 3);
+
+    const plan = await client.runRetention({ dryRun: true });
+    assert.equal(plan.dryRun, true);
+    assert.equal(plan.cases.archived, 0);
+    assert.equal(plan.cases.keptRecent, 1);
+
+    await store.applyRetention({ now: Date.now() + 15 * 86_400_000 });
+    const archived = await client.getJob(job.id);
+    assert.equal(archived.archived, true);
+    assert.equal(archived.job.state, "canceled");
+    assert.deepEqual(archived.events, []);
+    const archivedCase = await client.getCase(job.caseId);
+    assert.equal(archivedCase.archived, true);
+    assert.equal(archivedCase.jobs[0].id, job.id);
+    assert.equal((await client.searchHistory({ goal: "storage probe" }))[0].id, job.caseId);
+    assert.deepEqual(await client.listCases({ goal: "storage probe" }), [], "live lookups never return archived cases");
+  }, {}, { retention: { enabled: false } });
+});

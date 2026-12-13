@@ -44,7 +44,10 @@ test("recovery store persists agents, cases, jobs, inventory, and ordered events
     assert.deepEqual(events.map((event) => event.seq), Array.from({ length: events.length }, (_, index) => index + 1));
     assert.equal(store.getJob(job.id).state, "succeeded");
     assert.equal((await store.readInventory("wwra_alpha")).block.devices.length, 0);
-    assert.equal(await fs.readFile(path.join(stateDir, "cases", caseRecord.id, "jobs", job.id, "result.json"), "utf8").then(JSON.parse).then((value) => value.ok), true);
+    // The result is stored once, in job.json; the old result.json copy is gone.
+    const persisted = JSON.parse(await fs.readFile(path.join(stateDir, "cases", caseRecord.id, "jobs", job.id, "job.json"), "utf8"));
+    assert.equal(persisted.result.ok, true);
+    assert.deepEqual((await fs.readdir(path.join(stateDir, "cases", caseRecord.id, "jobs", job.id))).sort(), ["job.json"]);
   });
 });
 
@@ -71,10 +74,9 @@ test("recovery store deduplicates replayed agent events and records exact output
     assert.equal(first.seq, duplicate.seq);
     const matching = (await store.readCaseEvents(caseRecord.id)).filter((candidate) => candidate.agentSeq === 7);
     assert.equal(matching.length, 1);
-    assert.equal(
-      await fs.readFile(path.join(stateDir, "cases", caseRecord.id, "jobs", job.id, "stdout.log"), "utf8"),
-      "exact output\n",
-    );
+    const output = (await store.readJobEvents(job.id)).filter((candidate) => candidate.type === "step.output");
+    assert.deepEqual(output.map((candidate) => candidate.data), ["exact output\n"]);
+    await assert.rejects(fs.access(path.join(stateDir, "cases", caseRecord.id, "jobs", job.id, "stdout.log")));
   });
 });
 
@@ -238,14 +240,7 @@ test("recovery store still rejects a persistently truncated journal tail", async
       data: "must not be hidden",
       encoding: "utf8",
     });
-    const eventPath = path.join(
-      stateDir,
-      "cases",
-      caseRecord.id,
-      "jobs",
-      job.id,
-      "events.jsonl",
-    );
+    const eventPath = path.join(stateDir, "cases", caseRecord.id, "events.jsonl");
     const raw = await fs.readFile(eventPath, "utf8");
     await fs.writeFile(eventPath, raw.slice(0, -4), "utf8");
 

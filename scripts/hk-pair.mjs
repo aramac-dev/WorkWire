@@ -11,8 +11,10 @@ hk-pair doctor                  full release and identity checks
 hk-pair hash PATH ...           1–128 Sakura WorkWire-relative paths in order, no job
 hk-pair exec PROGRAM [ARG ...]  one Sakura SYSTEM job, argv preserved
 hk-pair ps [FILE]               PowerShell from file or stdin, one SYSTEM job
+hk-pair prune [--apply]         recovery retention plan (dry run) or apply it now
 Use Portal/ for shared files. Jobs use the controller queue and a 120s timeout.
 Batch related observations in one ps invocation. No retries of mutations.
+exec/ps follow through brief outages; exit 5 means read the job before retrying.
 Read ~/WorkWire/docs/AGENT-OPERATIONS.md before operating the fleet.`;
 const root = path.join(os.homedir(), "WorkWire");
 const localId = "t8K6zAc6chbIa3srdlFEeQ";
@@ -23,8 +25,9 @@ const mac = "18:03:73:2e:3f:42";
 
 async function main() {
   if (["--help", "-h", "help"].includes(command)) return console.log(help);
-  if (!["status", "doctor", "exec", "ps", "hash"].includes(command)
+  if (!["status", "doctor", "exec", "ps", "hash", "prune"].includes(command)
     || (command === "ps" && args.length > 1) || (command === "exec" && !args.length)
+    || (command === "prune" && args.some((arg) => !["--apply", "--dry-run"].includes(arg)))
     || (command === "hash" && (!args.length || args.length > 128))) throw new Error(help);
   for (const key of Object.keys(process.env)) if (key.startsWith("WW_")) delete process.env[key];
   Object.assign(process.env, {
@@ -46,6 +49,12 @@ async function main() {
     throw new Error("Managed pairing mismatch.");
   }
   const controller = createRecoveryClient({ url: "http://127.0.0.1:" + cfg.port, token: cfg.token, timeoutMs: 4000 });
+  if (command === "prune") {
+    const report = await controller.runRetention({ dryRun: !args.includes("--apply") });
+    const storage = await controller.getStorage({ refresh: args.includes("--apply"), timeoutMs: 120_000 });
+    console.log(JSON.stringify({ ...report, storage: recoverySummary(storage) }));
+    return;
+  }
   const agents = await controller.listAgents({ online: true });
   const system = agents.find(a => a.agentId === systemId && a.connected);
   const local = agents.find(a => a.agentId === rootId && a.connected);
@@ -72,11 +81,12 @@ async function main() {
     return;
   }
   const { computeRecoveryRuntimeIdentity } = await import("../lib/recovery/ww-recovery-runtime-identity.mjs");
-  const [self, mirror, disk, backup, runtime] = await Promise.all([
+  const [self, mirror, disk, backup, runtime, storage] = await Promise.all([
     here.getInfo().catch(() => null), paired ? remote.getMirrorStatus().catch(() => null) : null,
     fs.statfs(root), fs.readFile(path.join(os.homedir(), ".local/state/aramac/backup.json"), "utf8")
       .then(raw => JSON.parse(raw).repos.disk).catch(() => null),
     computeRecoveryRuntimeIdentity(path.join(root, "lib")),
+    controller.getStorage({ timeoutMs: 30_000 }).catch(() => null),
   ]);
   const version = self?.versions?.app;
   const same = Boolean(paired && version && self.machineId === localId && info.versions.app === version);
@@ -88,7 +98,19 @@ async function main() {
     heldNames: mirror?.heldCount ?? 0,
     homeFreeGiB: Math.floor(disk.bavail * disk.bsize / 2 ** 30),
     backupAgeHours: backup?.last_success ? Math.floor((Date.now()/1000 - backup.last_success)/3600) : null,
-    backupError: backup ? Boolean(backup.last_error) : null }));
+    backupError: backup ? Boolean(backup.last_error) : null,
+    recovery: recoverySummary(storage) }));
   if (!ok) process.exitCode = 1;
 }
+function recoverySummary(storage) {
+  if (!storage) return null;
+  const mib = (bytes) => Math.round((bytes || 0) / 2 ** 20);
+  const area = (name) => mib(storage.areas?.[name]?.bytes);
+  return { MiB: mib(storage.bytes), cases: storage.cases, casesLastDay: storage.casesLastDay, jobs: storage.jobs,
+    queuedJobs: storage.queuedJobs, uploads: storage.artifacts, historyDays: storage.historyDays,
+    areasMiB: { cases: area("cases"), uploads: area("uploads"), history: area("history"), boot: area("boot"),
+      interactive: area("interactive"), continuity: area("next-stage") },
+    measuredAt: storage.measuredAt, lastRetention: storage.lastRetention };
+}
+
 main().catch(error => { console.error("hk-pair", error.code || error.message); process.exitCode = 1; });
