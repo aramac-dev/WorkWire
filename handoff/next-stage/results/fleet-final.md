@@ -223,3 +223,40 @@ ran `id -u` on HINOKI and returned 0. The Windows OS boot time was unchanged.
 on the final release, including authenticated transfers, rename, deletion,
 conflict preservation, generation barriers and cleanup. Local test output,
 the source archive and samples are under ~/.cache/hk-pair-dev on HINOKI.
+
+## Independent acceptance audit, 2026-12-12 (release b63e568cb746)
+
+Reconciles the 19b24f3b4afc report against live evidence. Commits 4f68173
+and 9799a19 fix the defects found; both agents were reinstalled twice.
+
+* Release: 144 files rebuilt byte-identically from clean `git archive` of
+  3ebd610 and faace8b; Sakura hashed all 144 identically in 1.52 s. Final
+  release 0.1.0+ww1.b63e568cb746 (145 files), agent runtime 868c62855859.
+  `hk-pair doctor` 16/16 on HINOKI and on Sakura; `hk-pair status` ok.
+* FAILED claim: both recovery agents ran the July 19 agent code
+  (a69b8a3) while the doctor reported 14/14. Agents now report a runtime
+  hash and the doctor and status fail until both are current.
+* FAILED claim: the "seven attached terminals" never had a process
+  (spawn ENAMETOOLONG, 2026-12-09); resume mapped "failed" to attached.
+  They are now failed; no live session is misreported.
+* 10-minute idle sample (19b24f3b4afc, 20 x 30 s): 5.79% of one core
+  (4.4–10.2% per window), 72 KiB writes per 30 s steady, 0 subprocesses,
+  370 context switches/s, ~1 GiB RSS for the Electron service tree.
+  Sakura pulled 95 full 3.3 MB snapshots: 531 KiB/s idle LAN egress. The
+  snapshot is now ETag-revalidated (bodiless 304) and gzip-encoded.
+* Linux suite 375/375. Physical gates on the final code: fleet-e2e 11/11,
+  fleet-recovery 6/6, watchdogs 4/4, 1 GiB bidirectional move at 23.5/23.95
+  MiB/s (24 MiB/s governor) with exact SHA-256, 0 ping failures, 17 ms
+  worst RTT. Exit codes 7/9 propagate; 4 s timeouts end at 4.0 s with the
+  process killed; cancel leaves no process or marker on either OS; six
+  concurrent jobs to both agents and Sakura→HINOKI `id -u` = 0 ran at once;
+  UTF-8 argv arrived byte-exact. A Minibot exchange succeeded during the
+  1 GiB move. Controller restart: Sakura reconnected in 10 s, HINOKI in 18 s.
+* Backups: all eight sets streamed sample files byte-identical with
+  `restic dump` (no decrypted copies on disk); mismatches were only
+  excluded paths, absent from those snapshots and present in their owning
+  set. Retention (`forget --prune`) has never run: the first Sunday check
+  is 2026-12-13 05:03. The restic password lives only in HINOKI's keyring
+  and Sakura-Data is a disk inside HINOKI's chassis: no protection against
+  loss of HINOKI is demonstrated.
+* Not rerun: 4 GiB lane, native Windows suite, network-interruption test.
