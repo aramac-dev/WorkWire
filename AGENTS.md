@@ -25,3 +25,20 @@ operating either machine. It is the canonical fleet contract.
   secondary/non-Windows disk. Record filesystem, label, UUID, size, model,
   serial, and mount state before creating data there.
 
+
+## Shared storage (owner, 2026-12-13)
+
+Sakura's `D:\WorkWire-Data` is mounted on HINOKI at `/mnt/workwire-data` over SMB3 on the wired LAN
+(fstab automount, no mirroring; Sakura sees the same files at `D:\WorkWire-Data`). General-purpose shared disk: use it for
+anything both machines need or that is bulky and not latency-sensitive; keep active source, toolchains and caches local. Details, speed and rules: `~/ΛRΛMΛC/registry/disks.toml`.
+
+## Sakura desktop without its own mouse (2026-12-17)
+
+Sakura has no physical mouse or keyboard; HINOKI's drive it through WorkWire, and Windows hides
+the pointer when no mouse is present. Fixed: `EnableCursorSuppression=0`
+(HKLM Policies\System) and Mouse Keys on for user `SAKURA\Sakura` (forces the pointer to show).
+Windows 11 is blocked: WindowsUpdate policy `TargetReleaseVersion=1`, `Windows 10`, `22H2`;
+SCOOBE and "get ready" prompts are off (CloudContent policy, UserProfileEngagement,
+ContentDeliveryManager). Per-user changes need a job in the user's session: a scheduled task
+with principal `SAKURA\Sakura`, LogonType Interactive, removed afterwards. Fix Sakura desktop
+problems this way yourself; never hand them back to the owner.
