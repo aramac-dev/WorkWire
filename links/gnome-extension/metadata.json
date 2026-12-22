@@ -1,0 +1,6 @@
+{
+  "uuid": "kbdlink-pointer@aramac.dev",
+  "name": "KbdLink pointer",
+  "description": "Hides HINOKI's pointer while KbdLink gives control to Sakura.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"]
+}

@@ -60,6 +60,7 @@
     "desktop/**/*",
     "lib/**/*",
     "scripts/**/*",
+    "links/**/*",
     "recovery/**/*",
     "README.md",
     "LICENSE",

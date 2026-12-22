@@ -1,0 +1,20 @@
+[package]
+name = "workwire-links"
+version = "0.1.0"
+edition = "2021"
+description = "WorkWire links: keyboard, mouse, clipboard, audio and volume shared by HINOKI and Sakura."
+
+[profile.release]
+opt-level = 2
+strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
+reis = { version = "0.7", features = ["tokio"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "sync", "time"] }
+futures-util = "0.3"
+x11rb = { version = "0.13", features = ["xfixes"] }
+
+[target.'cfg(windows)'.dependencies]
+cpal = "0.16"
+windows = { version = "0.54", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com"] }

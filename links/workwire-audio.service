@@ -1,0 +1,12 @@
+[Unit]
+Description=WorkWire audio link: one speaker and one volume for HINOKI and Sakura
+After=pipewire.service wireplumber.service
+Wants=pipewire.service
+
+[Service]
+ExecStart=%h/.local/bin/audiolink-send
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

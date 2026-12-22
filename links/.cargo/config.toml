@@ -1,0 +1,7 @@
+[build]
+# Outside the checkout: WorkWire mirrors everything in it to Sakura.
+target-dir = "../../.cache/workwire-links/target"
+
+[target.x86_64-unknown-linux-gnu]
+# ~/.local/bin/cc is a launcher alias, not a compiler
+linker = "/usr/bin/gcc"

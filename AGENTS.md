@@ -42,3 +42,11 @@ SCOOBE and "get ready" prompts are off (CloudContent policy, UserProfileEngageme
 ContentDeliveryManager). Per-user changes need a job in the user's session: a scheduled task
 with principal `SAKURA\Sakura`, LogonType Interactive, removed afterwards. Fix Sakura desktop
 problems this way yourself; never hand them back to the owner.
+
+## Links: keyboard, mouse, clipboard, audio and volume (owner, 2026-12-21)
+
+Everything HINOKI and Sakura share belongs to WorkWire; a new kind of link goes here, never into a separate project. Source
+and behavior: `links/README.md` (Rust, formerly KbdLink). State and install: `hk-pair links [install|restart]`; `hk-pair status`
+includes `links`. HINOKI units: `workwire-input`, `workwire-audio`. Sakura tasks: `WorkWire Input`, `WorkWire Audio`.
+Restarting `workwire-input` drops the shared keyboard for a moment: do it only while the pointer is on HINOKI.
+Build output never goes inside this checkout, because the mirror would copy it to Sakura.

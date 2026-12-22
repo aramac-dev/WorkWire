@@ -11,6 +11,7 @@ hk-pair doctor                  full release and identity checks
 hk-pair hash PATH ...           1–128 Sakura WorkWire-relative paths in order, no job
 hk-pair exec PROGRAM [ARG ...]  one Sakura SYSTEM job, argv preserved
 hk-pair ps [FILE]               PowerShell from file or stdin, one SYSTEM job
+hk-pair links [install|restart] keyboard, mouse, clipboard, audio and volume links
 hk-pair prune [--apply]         recovery retention plan (dry run) or apply it now
 Use Portal/ for shared files. Jobs use the controller queue and a 120s timeout.
 Batch related observations in one ps invocation. No retries of mutations.
@@ -25,6 +26,7 @@ const mac = "18:03:73:2e:3f:42";
 
 async function main() {
   if (["--help", "-h", "help"].includes(command)) return console.log(help);
+  if (command === "links") return (await import("./ww-links.mjs")).runLinks(args);
   if (!["status", "doctor", "exec", "ps", "hash", "prune"].includes(command)
     || (command === "ps" && args.length > 1) || (command === "exec" && !args.length)
     || (command === "prune" && args.some((arg) => !["--apply", "--dry-run"].includes(arg)))
@@ -81,12 +83,13 @@ async function main() {
     return;
   }
   const { computeRecoveryRuntimeIdentity } = await import("../lib/recovery/ww-recovery-runtime-identity.mjs");
-  const [self, mirror, disk, backup, runtime, storage] = await Promise.all([
+  const { linksStatus } = await import("./ww-links.mjs");
+  const [self, mirror, disk, backup, runtime, storage, links] = await Promise.all([
     here.getInfo().catch(() => null), paired ? remote.getMirrorStatus().catch(() => null) : null,
     fs.statfs(root), fs.readFile(path.join(os.homedir(), ".local/state/aramac/backup.json"), "utf8")
       .then(raw => JSON.parse(raw).repos.disk).catch(() => null),
     computeRecoveryRuntimeIdentity(path.join(root, "lib")),
-    controller.getStorage({ timeoutMs: 30_000 }).catch(() => null),
+    controller.getStorage({ timeoutMs: 30_000 }).catch(() => null), linksStatus().catch(() => null),
   ]);
   const version = self?.versions?.app;
   const same = Boolean(paired && version && self.machineId === localId && info.versions.app === version);
@@ -95,7 +98,7 @@ async function main() {
   const ok = Boolean(local && same && agentsCurrent && mirror?.connected && !mirror.error && age !== null && Math.abs(age) < 120);
   console.log(JSON.stringify({ ok, hinoki: Boolean(local), sakura: verified ? system.remoteAddress : null,
     sameRelease: same, version, agentsCurrent, mirrorAgeSec: age, snapshot: mirror?.snapshotSupported ?? false,
-    heldNames: mirror?.heldCount ?? 0,
+    heldNames: mirror?.heldCount ?? 0, links,
     homeFreeGiB: Math.floor(disk.bavail * disk.bsize / 2 ** 30),
     backupAgeHours: backup?.last_success ? Math.floor((Date.now()/1000 - backup.last_success)/3600) : null,
     backupError: backup ? Boolean(backup.last_error) : null,

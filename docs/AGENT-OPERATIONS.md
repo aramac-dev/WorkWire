@@ -49,6 +49,9 @@ Use `hk-pair exec whoami.exe` for exact argv or `hk-pair ps < checks.ps1`
 for a batch of Windows observations as SYSTEM in one serialized job. Reconcile
 the job ID before any retry. Keep project-specific workflows in their projects.
 Use Portal/ for shared files. Treat tracked source changes as deployments.
+`hk-pair links` reports the keyboard, mouse, clipboard, audio and volume links,
+`hk-pair links install` builds and installs both sides, and `links/README.md`
+documents them. Restarting `workwire-input` briefly drops the shared keyboard.
 
 Sakura leads the mirror under the current IDs and owns the live state file.
 The follower's state file can be old. Each scan still inspects both trees.

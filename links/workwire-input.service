@@ -1,0 +1,12 @@
+[Unit]
+Description=WorkWire input link: keyboard, mouse and clipboard shared with Sakura
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/kbdlink-send
+ExecStopPost=%h/.local/bin/kbdlink-send --restore-cursor
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

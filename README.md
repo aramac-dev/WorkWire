@@ -52,6 +52,8 @@ configuration rather than running those commands verbatim.
 
 The repository root is the development portal. WorkWire mirrors ordinary files and source changes while reserving local control/build trees such as `.workwire/`, `.git/`, `link/`, `dist/`, `runtime/`, and `node_modules/`. The desktop desk shows only the portal environment (`Portal/` inside the root); the rest of the root is backend-only and never appears in the frontend.
 
+`links/` holds the keyboard, mouse, clipboard, audio and volume sharing between the two paired PCs (Rust); see [links/README.md](links/README.md).
+
 ## Optional local installation
 
 Install the launchers and persistent user service:
