@@ -1,28 +1,28 @@
-// Hides the pointer while kbdlink-send says Sakura has control. Cursor visibility is
+// Hides the pointer while workwire-input says Sakura has control. Cursor visibility is
 // inhibited inside the compositor, so no theme reload reaches the apps. If the caller
 // leaves the bus (crash, stop), the pointer comes back.
 //
 // Also keeps GNOME's yellow "screen shared" pill for real screen sharing and recording. Mutter
-// reports the KbdLink edge (an InputCapture session, which carries no picture) as a remote-access
+// reports the WorkWire edge (an InputCapture session, which carries no picture) as a remote-access
 // handle, so without this the pill appears each time the pointer crosses to Sakura.
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-const IFACE = `<node><interface name="dev.aramac.KbdLink.Pointer">
+const IFACE = `<node><interface name="dev.aramac.WorkWire.Pointer">
   <method name="SetHidden"><arg type="b" name="hidden" direction="in"/></method>
 </interface></node>`;
 
 const isInputCapture = handle =>
     GObject.type_name_from_instance(handle) === 'MetaInputCaptureSessionHandle';
 
-export default class KbdLinkPointer extends Extension {
+export default class WorkWirePointer extends Extension {
     enable() {
         this._hidden = false;
         this._watch = 0;
         this._dbus = Gio.DBusExportedObject.wrapJSObject(IFACE, this);
-        this._dbus.export(Gio.DBus.session, '/dev/aramac/KbdLink/Pointer');
+        this._dbus.export(Gio.DBus.session, '/dev/aramac/WorkWire/Pointer');
         this._filterPill();
     }
 

@@ -46,7 +46,7 @@ problems this way yourself; never hand them back to the owner.
 ## Links: keyboard, mouse, clipboard, audio and volume (owner, 2026-12-21)
 
 Everything HINOKI and Sakura share belongs to WorkWire; a new kind of link goes here, never into a separate project. Source
-and behavior: `links/README.md` (Rust, formerly KbdLink). State and install: `hk-pair links [install|restart]`; `hk-pair status`
+and behavior: `links/README.md` (Rust). State and install: `ww links [install|restart]` (`hk-pair links` is the same); `hk-pair status`
 includes `links`. HINOKI units: `workwire-input`, `workwire-audio`. Sakura tasks: `WorkWire Input`, `WorkWire Audio`.
 Restarting `workwire-input` drops the shared keyboard for a moment: do it only while the pointer is on HINOKI.
 Build output never goes inside this checkout, because the mirror would copy it to Sakura.

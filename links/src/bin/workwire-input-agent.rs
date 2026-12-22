@@ -5,7 +5,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
-fn main() { eprintln!("kbdlink-recv runs on Windows only"); }
+fn main() { eprintln!("workwire-input-agent runs on Windows only"); }
 
 #[cfg(windows)]
 fn main() { win::run(); }
@@ -28,7 +28,7 @@ mod win {
     use std::time::Duration;
 
     type H = *mut c_void;
-    const DIR: &str = r"C:\ProgramData\KbdLink";
+    const DIR: &str = r"C:\ProgramData\WorkWire\links";
 
     #[repr(C)]
     struct StartupInfoW {
@@ -81,7 +81,7 @@ mod win {
     pub enum ClipReq { Text(String), Files(Vec<std::path::PathBuf>) }
     type ClipJob = (ClipReq, Option<u32>, std::sync::mpsc::Sender<bool>);
     static CLIP_TX: OnceLock<std::sync::mpsc::Sender<ClipJob>> = OnceLock::new();
-    const CLIP_DIR: &str = r"C:\ProgramData\KbdLinkClip";
+    const CLIP_DIR: &str = r"C:\ProgramData\WorkWire\clip";
     const CLIP_MAX: usize = 8 << 20;
 
     // Owner window + message pump on its own thread (Windows sends clipboard
@@ -89,7 +89,7 @@ mod win {
     fn clip_thread() -> std::sync::mpsc::Sender<ClipJob> {
         let (tx, rx) = std::sync::mpsc::channel::<ClipJob>();
         std::thread::spawn(move || unsafe {
-            let hwnd = CreateWindowExW(0, w("STATIC").as_ptr(), w("kbdlink-clip").as_ptr(), 0, 0, 0, 0, 0,
+            let hwnd = CreateWindowExW(0, w("STATIC").as_ptr(), w("workwire-clip").as_ptr(), 0, 0, 0, 0, 0,
                 -3isize as H, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
             OUR_WINDOW.store(hwnd, Ordering::SeqCst);
             let mut m: WinMsg = std::mem::zeroed();
@@ -669,7 +669,7 @@ mod win {
             });
         }
         // Vertical calibration: Sakura y = y0 + fraction_of_HINOKI_height * span
-        // (C:\ProgramData\KbdLink\ymap = "y0 span"; default: full screen).
+        // (C:\ProgramData\WorkWire\links\ymap = "y0 span"; default: full screen).
         let (vx0, vy0, vw0, vh0) = vscreen();
         let _ = (vx0, vw0);
         let ymap: (f64, f64) = std::fs::read_to_string(format!(r"{DIR}\ymap")).ok()

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { LINUX_BINS, WINDOWS_BINS, parseVolume, windowsInstallScript } from "../scripts/ww-links.mjs";
+import { LINUX_BINS, WINDOWS_BINS, parseVolume, windowsInstallScript } from "../lib/ww-links.mjs";
 
 const links = fileURLToPath(new URL("../links/", import.meta.url));
 
@@ -22,9 +22,10 @@ test("every link program has its source and unit", async () => {
 });
 
 test("Sakura's installer checks each hash and names each task", () => {
-  const script = windowsInstallScript({ "audiolink-recv.exe": "ABC" });
-  assert.match(script, /^Install 'audiolink-recv\.exe' 'WorkWire Audio' 'ABC'$/mu);
-  assert.doesNotMatch(script, /kbdlink-recv/u);
+  const script = windowsInstallScript({ "workwire-audio-agent.exe": "ABC" });
+  assert.match(script, /^Install 'workwire-audio-agent\.exe' 'WorkWire Audio' 'ABC'$/mu);
+  assert.doesNotMatch(script, /workwire-input-agent/u);
+  assert.match(script, /\$d='C:\\ProgramData\\WorkWire\\links'/u);
 });
 
 test("link builds stay out of the mirrored checkout", async () => {

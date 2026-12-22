@@ -157,7 +157,7 @@ mod link {
             std::thread::sleep(Duration::from_secs(1));
             let Some(now) = jack() else { continue };
             if now == last && now != HERE.load(SeqCst) {
-                eprintln!("audiolink-send: speaker is now on {}", if now { "HINOKI" } else { "Sakura" });
+                eprintln!("workwire-audio: speaker is now on {}", if now { "HINOKI" } else { "Sakura" });
                 HERE.store(now, SeqCst);
                 set_default(now);
             }
@@ -167,11 +167,11 @@ mod link {
 
     pub fn to_sakura(sock: &UdpSocket, dest: &str, seq: &mut u32) {
         let child = Command::new("pw-record")
-            .args(["--target", "sakura_speakers", "-P", "{ stream.capture.sink=true node.name=audiolink-capture node.dont-reconnect=false }",
+            .args(["--target", "sakura_speakers", "-P", "{ stream.capture.sink=true node.name=workwire-capture node.dont-reconnect=false }",
                    "--rate", "48000", "--channels", "2", "--format", "s16", "--latency", "5ms", "--raw", "-"])
             .stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn();
         let Ok(mut child) = child else { return };
-        eprintln!("audiolink-send: capturing sakura_speakers -> {dest}");
+        eprintln!("workwire-audio: capturing sakura_speakers -> {dest}");
         let mut out = child.stdout.take().unwrap();
         let mut pkt = vec![0u8; 4 + 960];
         let mut tail = 0;
@@ -195,11 +195,11 @@ mod link {
     pub fn from_sakura(sock: &UdpSocket, dest: &str) {
         const TARGET: f64 = 0.070 * 48000.0;
         let child = Command::new("pw-play")
-            .args(["-P", "{ node.name=audiolink-playback node.description=\"Sakura\" media.name=\"Sakura\" }",
+            .args(["-P", "{ node.name=workwire-playback node.description=\"Sakura\" media.name=\"Sakura\" }",
                    "--rate", "48000", "--channels", "2", "--format", "s16", "--latency", "10ms", "--raw", "-"])
             .stdin(Stdio::piped()).stderr(Stdio::inherit()).spawn();
         let Ok(mut child) = child else { return };
-        eprintln!("audiolink-send: playing Sakura's sound here");
+        eprintln!("workwire-audio: playing Sakura's sound here");
         let mut pipe = child.stdin.take().unwrap();
         let fd = pipe.as_raw_fd();
         let fill = || { let mut n = 0i32; unsafe { ioctl(fd, FIONREAD, &mut n) }; n as f64 / 4.0 };
@@ -223,7 +223,7 @@ mod link {
                     let idle = heard.elapsed() > Duration::from_millis(60);
                     heard = Instant::now();
                     if f < 240.0 || (idle && f < TARGET) {
-                        if !idle { skips += 1; eprintln!("audiolink-send: buffer ran dry ({skips})"); }
+                        if !idle { skips += 1; eprintln!("workwire-audio: buffer ran dry ({skips})"); }
                         out.resize((TARGET - f) as usize * 4, 0); avg = TARGET;
                     } else { avg += (f - avg) * 0.02; }
                     if f > TARGET * 4.0 { continue; }
@@ -261,7 +261,7 @@ mod power {
         let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") else { return };
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
         loop {
-            if let Err(e) = rt.block_on(follow(&sock, dest)) { eprintln!("audiolink-send: logind: {e}"); }
+            if let Err(e) = rt.block_on(follow(&sock, dest)) { eprintln!("workwire-audio: logind: {e}"); }
             let _ = sock.send_to(b"AWAKE", dest);
             std::thread::sleep(Duration::from_secs(2));
         }
@@ -282,7 +282,7 @@ mod power {
                 else => return Ok(()),
             };
             leaving = start;
-            if start { for _ in 0..3 { let _ = sock.send_to(b"OFF", dest); } eprintln!("audiolink-send: going off, Sakura's display too"); }
+            if start { for _ in 0..3 { let _ = sock.send_to(b"OFF", dest); } eprintln!("workwire-audio: going off, Sakura's display too"); }
         }
     }
 }

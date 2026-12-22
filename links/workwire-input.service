@@ -3,8 +3,7 @@ Description=WorkWire input link: keyboard, mouse and clipboard shared with Sakur
 After=graphical-session.target
 
 [Service]
-ExecStart=%h/.local/bin/kbdlink-send
-ExecStopPost=%h/.local/bin/kbdlink-send --restore-cursor
+ExecStart=%h/.local/bin/workwire-input
 Restart=always
 RestartSec=2
 

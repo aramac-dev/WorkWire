@@ -89,6 +89,7 @@ Commands:
   ww serve           Run the WorkWire background service for headless auto-linking.
   ww pair <file>      Pair this installation using a trusted WorkWire pairing file.
   ww recovery         Open the root-capable LAN recovery command surface.
+  ww links            Show, install or restart the shared keyboard, mouse, clipboard and audio.
   ww --help          Print the public WorkWire help.
   ww --help --engineering
                      Print engineering-only WorkWire commands and flags.
@@ -117,6 +118,7 @@ Commands:
   ww pair            Apply a shared pairing profile without replacing this PC's machine identity.
   ww config          Print the active WorkWire config and config path.
   ww recovery        Control recovery agents, jobs, disks, PXE, and artifacts.
+  ww links           Show, install or restart keyboard, mouse, clipboard, audio and volume sharing.
 
 Desktop options:
   --local <path>         Initial local subfolder inside ${WW_PORTAL_DIRNAME}.
@@ -131,7 +133,7 @@ Desktop options:
 
 export function parseWwArgv(argv = []) {
   const args = [...argv];
-  const command = ["serve", "connect", "pair", "config", "recovery"].includes(args[0]) ? args.shift() : "desktop";
+  const command = ["serve", "connect", "pair", "config", "recovery", "links"].includes(args[0]) ? args.shift() : "desktop";
   const flags = {};
   const positionals = [];
 
@@ -1110,6 +1112,11 @@ export async function runWwCli({
       stderr,
       processImpl: process,
     });
+  }
+
+  if (argv[0] === "links") {
+    const { runLinks } = await import("./lib/ww-links.mjs");
+    return runLinks(argv.slice(1));
   }
 
   if (wantsWwHelp(argv)) {

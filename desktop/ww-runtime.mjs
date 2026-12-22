@@ -70,7 +70,7 @@ export function resolvePackagedWwRuntimeMode(argv = extractElectronAppArgv(proce
     };
   }
 
-  if (["serve", "connect", "pair", "config", "recovery"].includes(parsed.command)) {
+  if (["serve", "connect", "pair", "config", "recovery", "links"].includes(parsed.command)) {
     return {
       kind: "command",
       argv,
@@ -156,6 +156,12 @@ export async function runPackagedWwRuntime({
           ? path.join(process.resourcesPath, "recovery-runtime")
           : process.cwd(),
       });
+      return "exit";
+    }
+
+    if (command === "links") {
+      const { runLinks } = await import("../lib/ww-links.mjs");
+      await runLinks(argv.slice(1));
       return "exit";
     }
 

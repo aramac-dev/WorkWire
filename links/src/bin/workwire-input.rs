@@ -21,14 +21,13 @@
 // barrier on HINOKI's outer edge activates capture, we grab evdev and go remote;
 // when Sakura reports the pointer leaving, capture is released at the matching y.
 #[cfg(not(target_os = "linux"))]
-fn main() { eprintln!("kbdlink-send runs on Linux only"); }
+fn main() { eprintln!("workwire-input runs on Linux only"); }
 
 #[cfg(target_os = "linux")]
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("--clip-test") => linux::clip_test(),
         Some("--check") => linux::check(),
-        Some("--restore-cursor") => pointer::restore(),
         _ => linux::run(),
     }
 }
@@ -38,32 +37,19 @@ fn main() {
 mod link;
 
 // HINOKI's pointer is hidden while Sakura has control by the GNOME Shell extension in
-// gnome-extension/ (kbdlink-pointer@aramac.dev), which inhibits cursor visibility in the
+// gnome-extension/ (workwire-pointer@aramac.dev), which inhibits cursor visibility in the
 // compositor. Nothing reloads in the apps, and the extension shows the pointer again if
-// this process leaves the bus. `~/.config/kbdlink/hide_cursor` = off disables.
+// this process leaves the bus. `~/.config/workwire/links/hide_cursor` = off disables.
 #[cfg(target_os = "linux")]
 pub mod pointer {
-    use std::process::Command;
     use std::sync::mpsc::{channel, Sender};
     use std::sync::OnceLock;
-
-    /// An earlier build switched the cursor theme instead; put a theme it left behind back.
-    pub fn restore() {
-        let get = Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "cursor-theme"]).output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-        if get == "'kbdlink-blank'" {
-            let _ = Command::new("gsettings").args(["set", "org.gnome.desktop.interface", "cursor-theme", "Adwaita"]).status();
-        }
-        let home = std::env::var("HOME").unwrap_or_default();
-        let _ = std::fs::remove_dir_all(format!("{home}/.local/share/icons/kbdlink-blank"));
-        let _ = std::fs::remove_file(format!("{home}/.config/kbdlink/cursor-theme"));
-    }
 
     fn worker() -> Option<&'static Sender<bool>> {
         static TX: OnceLock<Option<Sender<bool>>> = OnceLock::new();
         TX.get_or_init(|| {
             let home = std::env::var("HOME").unwrap_or_default();
-            if std::fs::read_to_string(format!("{home}/.config/kbdlink/hide_cursor")).map(|t| t.trim() == "off").unwrap_or(false) { return None; }
+            if std::fs::read_to_string(format!("{home}/.config/workwire/links/hide_cursor")).map(|t| t.trim() == "off").unwrap_or(false) { return None; }
             let (tx, rx) = channel::<bool>();
             std::thread::spawn(move || {
                 let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
@@ -73,11 +59,11 @@ pub mod pointer {
                     while let Ok(h) = rx.try_recv() { hide = h; } // only the latest state matters
                     if conn.is_none() { conn = rt.block_on(zbus::Connection::session()).ok(); }
                     let Some(c) = conn.as_ref() else { continue };
-                    let r = rt.block_on(c.call_method(Some("org.gnome.Shell"), "/dev/aramac/KbdLink/Pointer",
-                        Some("dev.aramac.KbdLink.Pointer"), "SetHidden", &(hide,)));
+                    let r = rt.block_on(c.call_method(Some("org.gnome.Shell"), "/dev/aramac/WorkWire/Pointer",
+                        Some("dev.aramac.WorkWire.Pointer"), "SetHidden", &(hide,)));
                     match r {
                         Ok(_) => warned = false,
-                        Err(e) if !warned => { eprintln!("kbdlink-send: pointer extension unavailable: {e}"); warned = true; }
+                        Err(e) if !warned => { eprintln!("workwire-input: pointer extension unavailable: {e}"); warned = true; }
                         Err(_) => {}
                     }
                 }
@@ -86,7 +72,7 @@ pub mod pointer {
         }).as_ref()
     }
 
-    pub fn init() { restore(); hide(false); }
+    pub fn init() { hide(false); }
     pub fn hide(on: bool) { if let Some(tx) = worker() { let _ = tx.send(on); } }
 }
 
@@ -140,22 +126,22 @@ pub mod linux {
 
     fn push_threshold() -> i32 {
         let home = std::env::var("HOME").unwrap_or_default();
-        std::fs::read_to_string(format!("{home}/.config/kbdlink/push")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(150)
+        std::fs::read_to_string(format!("{home}/.config/workwire/links/push")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(150)
     }
 
     fn push_ms() -> u128 {
         let home = std::env::var("HOME").unwrap_or_default();
-        std::fs::read_to_string(format!("{home}/.config/kbdlink/push_ms")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(400)
+        std::fs::read_to_string(format!("{home}/.config/workwire/links/push_ms")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(400)
     }
 
     struct Pending { y: f64, zh: f64, push: Push, back: i32, vert: i32, last: Instant }
 
     fn side_right() -> bool {
         let home = std::env::var("HOME").unwrap_or_default();
-        std::fs::read_to_string(format!("{home}/.config/kbdlink/side")).map(|s| s.trim() != "left").unwrap_or(true)
+        std::fs::read_to_string(format!("{home}/.config/workwire/links/side")).map(|s| s.trim() != "left").unwrap_or(true)
     }
 
-    fn log(m: &str) { eprintln!("kbdlink-send: {m}"); }
+    fn log(m: &str) { eprintln!("workwire-input: {m}"); }
 
     fn grab(f: &File, on: bool) -> bool { unsafe { ioctl(f.as_raw_fd(), EVIOCGRAB, on as i32) == 0 } }
 
@@ -207,7 +193,7 @@ pub mod linux {
             setup[0..2].copy_from_slice(&3u16.to_le_bytes()); // BUS_USB
             setup[2..4].copy_from_slice(&0x4b4cu16.to_le_bytes());
             setup[4..6].copy_from_slice(&0x0001u16.to_le_bytes());
-            let name = b"kbdlink lock sync";
+            let name = b"workwire lock sync";
             setup[8..8 + name.len()].copy_from_slice(name);
             if ioctl(fd, 0x405c_5503, setup.as_ptr()) != 0 { return None; }
             if ioctl(fd, 0x5501) != 0 { return None; }
@@ -239,7 +225,7 @@ pub mod linux {
 
     fn token() -> Vec<u8> {
         let home = std::env::var("HOME").unwrap_or_default();
-        let t = std::fs::read_to_string(format!("{home}/.config/kbdlink/token")).expect("token file");
+        let t = std::fs::read_to_string(format!("{home}/.config/workwire/links/token")).expect("token file");
         t.trim().as_bytes().to_vec()
     }
 
@@ -372,14 +358,14 @@ pub mod linux {
     pub fn clip_test() {
         let c = super::clip::spawn();
         std::thread::sleep(Duration::from_millis(1500));
-        // KBDLINK_CLIP_SET=text: own the clipboard with that text for 6 s, so another app can paste it
-        if let Ok(t) = std::env::var("KBDLINK_CLIP_SET") {
+        // WORKWIRE_CLIP_SET=text: own the clipboard with that text for 6 s, so another app can paste it
+        if let Ok(t) = std::env::var("WORKWIRE_CLIP_SET") {
             let _ = c.send(super::clip::Cmd::Set(super::clip::Data::Text(t), None));
             std::thread::sleep(Duration::from_secs(6));
             return;
         }
-        // KBDLINK_CLIP_FILES=path[:path..]: offer those files the way a Sakura copy lands, for 20 s
-        if let Ok(t) = std::env::var("KBDLINK_CLIP_FILES") {
+        // WORKWIRE_CLIP_FILES=path[:path..]: offer those files the way a Sakura copy lands, for 20 s
+        if let Ok(t) = std::env::var("WORKWIRE_CLIP_FILES") {
             let f = t.split(':').map(std::path::PathBuf::from).collect();
             let _ = c.send(super::clip::Cmd::Set(super::clip::Data::Files(f), None));
             std::thread::sleep(Duration::from_secs(20));
@@ -598,7 +584,7 @@ pub mod linux {
                     std::thread::spawn(move || {
                         let r = (|| -> std::io::Result<Vec<std::path::PathBuf>> {
                             let home = std::env::var("HOME").unwrap_or_default();
-                            let dir = super::xfer::new_stage(std::path::Path::new(&format!("{home}/.cache/kbdlink/clip")), 3)?;
+                            let dir = super::xfer::new_stage(std::path::Path::new(&format!("{home}/.cache/workwire/clip")), 3)?;
                             let mut f = transfer(&file_addr, &token)?;
                             let body = list.join("\n");
                             f.write_all(b"G")?;
@@ -734,9 +720,9 @@ mod edge {
                         last_error.clear();
                     }
                     match result {
-                        Ok(()) => eprintln!("kbdlink-send: edge session ended, re-arming"),
+                        Ok(()) => eprintln!("workwire-input: edge session ended, re-arming"),
                         Err(e) if e != last_error => {
-                            eprintln!("kbdlink-send: edge error: {e}");
+                            eprintln!("workwire-input: edge error: {e}");
                             last_error = e;
                         }
                         Err(_) => {}
@@ -766,16 +752,16 @@ mod edge {
         stream.set_nonblocking(true).map_err(|x| e(&x))?;
         let context = ei::Context::new(stream).map_err(|x| e(&x))?;
         let _ = context.flush();
-        let (_c, mut events) = context.handshake_tokio("kbdlink", ei::handshake::ContextType::Receiver).await.map_err(|x| e(&x))?;
+        let (_c, mut events) = context.handshake_tokio("workwire", ei::handshake::ContextType::Receiver).await.map_err(|x| e(&x))?;
         let mut act = sess.receive_signal("Activated").await.map_err(|x| e(&x))?;
         let mut dis = sess.receive_signal("Disabled").await.map_err(|x| e(&x))?;
         let mut zch = sess.receive_signal("ZonesChanged").await.map_err(|x| e(&x))?;
         let mut clo = sess.receive_signal("Closed").await.map_err(|x| e(&x))?;
         let () = sess.call("Enable", &()).await.map_err(|x| e(&x))?;
         *armed = true;
-        eprintln!("kbdlink-send: edge armed at x={bx} ({zw}x{zh} zone, {} side)", if right { "right" } else { "left" });
-        // extra downward shift (px) when landing back on HINOKI: ~/.config/kbdlink/return_dy
-        let return_dy: f64 = std::fs::read_to_string(format!("{}/.config/kbdlink/return_dy", std::env::var("HOME").unwrap_or_default()))
+        eprintln!("workwire-input: edge armed at x={bx} ({zw}x{zh} zone, {} side)", if right { "right" } else { "left" });
+        // extra downward shift (px) when landing back on HINOKI: ~/.config/workwire/links/return_dy
+        let return_dy: f64 = std::fs::read_to_string(format!("{}/.config/workwire/links/return_dy", std::env::var("HOME").unwrap_or_default()))
             .ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0.0);
         let mut current: Option<(u32, f64)> = None;
         loop {
@@ -784,7 +770,7 @@ mod edge {
                     let Some(m) = m else { return Ok(()) };
                     let (_b, aid, (_cx, cy)): (u32, u32, (f64, f64)) = m.body().deserialize().map_err(|x| e(&x))?;
                     current = Some((aid, cy));
-                    eprintln!("kbdlink-send: edge hit at y={cy:.0}");
+                    eprintln!("workwire-input: edge hit at y={cy:.0}");
                     let _ = tx.send(Msg::EdgeEnter((cy - zy as f64) / zh as f64, zh as f64));
                 }
                 c = rel.recv() => {
@@ -889,7 +875,7 @@ mod clip {
 
     pub fn enabled() -> bool {
         let home = std::env::var("HOME").unwrap_or_default();
-        std::fs::read_to_string(format!("{home}/.config/kbdlink/clipboard")).map(|s| s.trim() != "off").unwrap_or(true)
+        std::fs::read_to_string(format!("{home}/.config/workwire/links/clipboard")).map(|s| s.trim() != "off").unwrap_or(true)
     }
 
     pub fn spawn() -> UnboundedSender<Cmd> {
@@ -897,7 +883,7 @@ mod clip {
         std::thread::spawn(move || loop {
             match run(&mut rx) {
                 Ok(()) => return,
-                Err(e) => eprintln!("kbdlink-send: clipboard: {e}"),
+                Err(e) => eprintln!("workwire-input: clipboard: {e}"),
             }
             std::thread::sleep(Duration::from_secs(3));
         });
@@ -1023,11 +1009,11 @@ mod clip {
         x.clipboard = x.atom("CLIPBOARD")?;
         x.targets = x.atom("TARGETS")?;
         x.incr = x.atom("INCR")?;
-        x.prop = x.atom("KBDLINK_CLIP")?;
+        x.prop = x.atom("WORKWIRE_CLIP")?;
         x.c.xfixes_select_selection_input(win, x.clipboard,
             SelectionEventMask::SET_SELECTION_OWNER | SelectionEventMask::SELECTION_WINDOW_DESTROY | SelectionEventMask::SELECTION_CLIENT_CLOSE).map_err(s)?;
         let max_req = x.c.maximum_request_bytes();
-        eprintln!("kbdlink-send: clipboard sharing on (X11 selection, max request {max_req} bytes)");
+        eprintln!("workwire-input: clipboard sharing on (X11 selection, max request {max_req} bytes)");
 
         let mut mimes: Vec<String> = Vec::new();
         let mut is_owner = false;
@@ -1050,7 +1036,7 @@ mod clip {
                         cached = x.read_current(&mimes);
                     }
                 }
-                eprintln!("kbdlink-send: clipboard owner changed (ours={is_owner}): {}", mimes.join(" "));
+                eprintln!("workwire-input: clipboard owner changed (ours={is_owner}): {}", mimes.join(" "));
             }
 
             x.c.flush().map_err(s)?;
@@ -1071,7 +1057,7 @@ mod clip {
                         } else if let Some((_, m)) = ours_mimes.iter().find(|(a, _)| *a == r.target) {
                             let data = encode(&ours, m);
                             if data.len() + 64 > max_req {
-                                eprintln!("kbdlink-send: clipboard too large for one X request ({} bytes)", data.len());
+                                eprintln!("workwire-input: clipboard too large for one X request ({} bytes)", data.len());
                                 false
                             } else {
                                 x.c.change_property8(PropMode::REPLACE, r.requestor, prop, r.target, &data).is_ok()
@@ -1106,7 +1092,7 @@ mod clip {
                         let text = if is_owner { None } else {
                             match cached.clone() { Some(d) => Some(d), None => x.read_current(&mimes.clone()) }
                         };
-                        eprintln!("kbdlink-send: clipboard read: {}", match &text { None => "nothing".into(), Some(Data::Text(t)) => format!("text {} bytes", t.len()), Some(Data::Files(f)) => format!("{} file(s)", f.len()) });
+                        eprintln!("workwire-input: clipboard read: {}", match &text { None => "nothing".into(), Some(Data::Text(t)) => format!("text {} bytes", t.len()), Some(Data::Files(f)) => format!("{} file(s)", f.len()) });
                         let _ = reply.send(text.map(|d| (copies, d)));
                     }
                 }

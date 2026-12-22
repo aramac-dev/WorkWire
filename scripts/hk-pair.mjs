@@ -26,7 +26,7 @@ const mac = "18:03:73:2e:3f:42";
 
 async function main() {
   if (["--help", "-h", "help"].includes(command)) return console.log(help);
-  if (command === "links") return (await import("./ww-links.mjs")).runLinks(args);
+  if (command === "links") return (await import("../lib/ww-links.mjs")).runLinks(args);
   if (!["status", "doctor", "exec", "ps", "hash", "prune"].includes(command)
     || (command === "ps" && args.length > 1) || (command === "exec" && !args.length)
     || (command === "prune" && args.some((arg) => !["--apply", "--dry-run"].includes(arg)))
@@ -83,7 +83,7 @@ async function main() {
     return;
   }
   const { computeRecoveryRuntimeIdentity } = await import("../lib/recovery/ww-recovery-runtime-identity.mjs");
-  const { linksStatus } = await import("./ww-links.mjs");
+  const { linksStatus } = await import("../lib/ww-links.mjs");
   const [self, mirror, disk, backup, runtime, storage, links] = await Promise.all([
     here.getInfo().catch(() => null), paired ? remote.getMirrorStatus().catch(() => null) : null,
     fs.statfs(root), fs.readFile(path.join(os.homedir(), ".local/state/aramac/backup.json"), "utf8")

@@ -4,7 +4,7 @@ After=pipewire.service wireplumber.service
 Wants=pipewire.service
 
 [Service]
-ExecStart=%h/.local/bin/audiolink-send
+ExecStart=%h/.local/bin/workwire-audio
 Restart=always
 RestartSec=2
 
