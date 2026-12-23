@@ -14,6 +14,7 @@ hk-pair ps [FILE]               PowerShell from file or stdin, one SYSTEM job
 hk-pair links [install|restart] keyboard, mouse, clipboard, audio and volume links
 hk-pair prune [--apply]         recovery retention plan (dry run) or apply it now
 Use Portal/ for shared files. Jobs use the controller queue and a 120s timeout.
+Allow up to 120s for controller requests on ps and exec under load.
 Batch related observations in one ps invocation. No retries of mutations.
 exec/ps follow through brief outages; exit 5 means read the job before retrying.
 Read ~/WorkWire/docs/AGENT-OPERATIONS.md before operating the fleet.`;
@@ -50,7 +51,7 @@ async function main() {
   if (service.machineId !== localId || peer.machineId !== peerId || !peer.token || service.token !== peer.token) {
     throw new Error("Managed pairing mismatch.");
   }
-  const controller = createRecoveryClient({ url: "http://127.0.0.1:" + cfg.port, token: cfg.token, timeoutMs: 4000 });
+  const controller = createRecoveryClient({ url: "http://127.0.0.1:" + cfg.port, token: cfg.token, timeoutMs: ["ps", "exec"].includes(command) ? 120000 : 4000 });
   if (command === "prune") {
     const report = await controller.runRetention({ dryRun: !args.includes("--apply") });
     const storage = await controller.getStorage({ refresh: args.includes("--apply"), timeoutMs: 120_000 });
