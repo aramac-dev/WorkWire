@@ -4,7 +4,7 @@ import http from "node:http";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { createAmtClient, digestAuthorization, parseDigestChallenge } from "../lib/recovery/ww-recovery-amt.mjs";
-import { parseIdleMinutes, reasonToStayAwake, waitUntilAsleep, wakeMachine } from "../lib/ww-power.mjs";
+import { reasonToStayAwake, waitUntilAsleep, wakeMachine } from "../lib/ww-power.mjs";
 
 const md5 = (text) => createHash("md5").update(text).digest("hex");
 
@@ -115,8 +115,8 @@ test("hibernating is proved by the power state, and stays off limits while Sakur
   const sakura = machine({ state: "hibernate" });
   assert.equal((await waitUntilAsleep(sakura)).state, "hibernate");
   assert.equal((await waitUntilAsleep({ ...machine({ state: "on" }), timeoutMs: 10_000 })).ok, false);
-  assert.deepEqual([".", "none", "5", "1:07", "3+12:44", "", "?"].map(parseIdleMinutes), [0, 0, 5, 67, 5084, null, null]);
-  assert.match(reasonToStayAwake({ roomJobs: 3 }), /compiling/);
-  assert.match(reasonToStayAwake({ idleMinutes: 2 }), /used or signed in 2 min ago/);
-  assert.equal(reasonToStayAwake({ idleMinutes: 5084 }), "");
+  assert.match(reasonToStayAwake({ roomJobs: 3, idle: "90" }), /compiling/);
+  assert.match(reasonToStayAwake({ idle: "2" }), /used it 2 min ago/);
+  assert.match(reasonToStayAwake({}), /did not say/);
+  assert.deepEqual(["10", "5084", "nobody"].map((idle) => reasonToStayAwake({ idle })), ["", "", ""]);
 });

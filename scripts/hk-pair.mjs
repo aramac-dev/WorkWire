@@ -164,7 +164,7 @@ function powerSettings() {
   }
 }
 async function sleepSakura({ findPair, force }) {
-  const { amt, waitUntilAsleep, reasonToStayAwake, parseIdleMinutes } = await power();
+  const { amt, waitUntilAsleep, reasonToStayAwake } = await power();
   const isUp = answers(findPair);
   const finish = (result) => {
     console.log(JSON.stringify(result));
@@ -178,8 +178,8 @@ async function sleepSakura({ findPair, force }) {
     const room = spawnSync("mirage", ["build", "room"], { encoding: "utf8", timeout: 15_000 });
     const roomJobs = Number(/"jobs":(\d+)/u.exec(room.stdout || "")?.[1] || 0);
     // This job runs after every earlier one, so none can be left behind it.
-    const idle = /idle=\[([^\]]*)\]/u.exec(sakuraPs("$l = quser 2>$null | Select-String ' Active '; if ($l) { $f = ($l[0].Line -split '\\s{2,}'); 'idle=[' + $f[-2] + ']' }"))?.[1];
-    const reason = reasonToStayAwake({ roomJobs, idleMinutes: parseIdleMinutes(idle) });
+    const idle = /idle=\[([^\]]*)\]/u.exec(sakuraPs(readFileSync(new URL("../windows/sakura-idle.ps1", import.meta.url))))?.[1];
+    const reason = reasonToStayAwake({ roomJobs, idle });
     if (reason) return finish({ ok: false, awake: true, reason: `${reason}; --force hibernates it anyway` });
   }
   // Started outside the job, a few seconds later, so that the job can report first.
