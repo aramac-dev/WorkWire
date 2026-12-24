@@ -12,8 +12,9 @@ hk-pair doctor                  full release and identity checks
 hk-pair hash PATH ...           1–128 Sakura WorkWire-relative paths in order, no job
 hk-pair exec PROGRAM [ARG ...]  one Sakura SYSTEM job, argv preserved
 hk-pair ps [FILE]               PowerShell from file or stdin, one SYSTEM job
-hk-pair wake [--via wol|amt]    turn Sakura on from hibernation, sleep or full off
-hk-pair sleep [--force]         hibernate Sakura, unless someone is using it
+hk-pair wake [--via wol|amt]    turn Sakura on from full off, hibernation or sleep; screen stays off
+hk-pair off [--force]           shut Sakura down, unless someone is using it
+hk-pair sleep [--force]         the same, but hibernate: open programs come back
 hk-pair links [install|restart] keyboard, mouse, clipboard, audio and volume links
 hk-pair prune [--apply]         recovery retention plan (dry run) or apply it now
 ps, exec and hash wake Sakura by themselves when it is off; status and doctor never do.
@@ -34,11 +35,11 @@ const amtHost = "192.168.8.113";
 async function main() {
   if (["--help", "-h", "help"].includes(command)) return console.log(help);
   if (command === "links") return (await import("../lib/ww-links.mjs")).runLinks(args);
-  if (!["status", "doctor", "exec", "ps", "hash", "prune", "wake", "sleep"].includes(command)
+  if (!["status", "doctor", "exec", "ps", "hash", "prune", "wake", "sleep", "off"].includes(command)
     || (command === "ps" && args.length > 1) || (command === "exec" && !args.length)
     || (command === "prune" && args.some((arg) => !["--apply", "--dry-run"].includes(arg)))
     || (command === "wake" && args.length && !(args.length === 2 && args[0] === "--via" && ["wol", "amt"].includes(args[1])))
-    || (command === "sleep" && args.some((arg) => arg !== "--force"))
+    || (["sleep", "off"].includes(command) && args.some((arg) => arg !== "--force"))
     || (command === "hash" && (!args.length || args.length > 128))) throw new Error(help);
   for (const key of Object.keys(process.env)) if (key.startsWith("WW_")) delete process.env[key];
   Object.assign(process.env, {
@@ -73,12 +74,12 @@ async function main() {
     return { system, local, verified: Boolean(system?.addresses?.some(a => a.mac?.toLowerCase() === mac && a.address === system.remoteAddress)) };
   };
   let { system, local, verified } = await findPair();
-  if (command === "sleep") return sleepSakura({ findPair, force: args.includes("--force") });
+  if (command === "sleep" || command === "off") return putAway({ findPair, full: command === "off", force: args.includes("--force") });
   if (command === "wake" || (!verified && ["exec", "ps", "hash"].includes(command))) {
     const result = await wakeSakura({ findPair, via: args[0] === "--via" && command === "wake" ? args[1] : "auto" });
     if (command === "wake") {
       // The firmware has lost its wake setting by itself before, so each wake checks the settings.
-      if (result.ok) result.settings = powerSettings();
+      if (result.ok) result.settings = powerSettings(await isDark());
       console.log(JSON.stringify(result));
       if (!result.ok) process.exitCode = 1;
       return;
@@ -140,6 +141,9 @@ async function power() {
   } });
   return { ...lib, amt, sendPacket: () => sendWakeOnLan({ mac, includeFallback: true }) };
 }
+// While this file exists, HINOKI's audio link keeps Sakura's display off; it removes the file when someone uses Sakura.
+const darkMarker = path.join(os.homedir(), ".local/state/workwire/sakura-dark");
+const isDark = () => fs.access(darkMarker).then(() => true, () => false);
 // The controller keeps a machine listed as online for 30 s after it goes away.
 function answers(findPair) {
   return async () => {
@@ -149,21 +153,27 @@ function answers(findPair) {
 }
 async function wakeSakura({ findPair, via }) {
   const { wakeMachine, amt, sendPacket } = await power();
-  return wakeMachine({ isUp: answers(findPair), amt, sendPacket, via, log: (line) => console.error(`hk-pair: ${line}`) });
+  const beforeSignal = async () => {
+    await fs.mkdir(path.dirname(darkMarker), { recursive: true });
+    await fs.writeFile(darkMarker, "");
+  };
+  const result = await wakeMachine({ isUp: answers(findPair), amt, sendPacket, via, beforeSignal, log: (line) => console.error(`hk-pair: ${line}`) });
+  if (!result.ok) await fs.rm(darkMarker, { force: true });
+  return { ...result, dark: await isDark() };
 }
 function sakuraPs(script) {
   const run = spawnSync(process.execPath, [process.argv[1], "ps"], { input: script, encoding: "utf8", timeout: 170_000 });
   if (run.status !== 0) throw new Error(`Sakura did not run the request: ${(run.stderr || run.stdout).trim().slice(-300)}`);
   return run.stdout;
 }
-function powerSettings() {
+function powerSettings(dark) {
   try {
-    return JSON.parse(/power=(\{.*\})/u.exec(sakuraPs(readFileSync(new URL("../windows/sakura-power.ps1", import.meta.url))))[1]);
+    return JSON.parse(/power=(\{.*\})/u.exec(sakuraPs(`$dark = $${Boolean(dark)}\n${readFileSync(new URL("../windows/sakura-power.ps1", import.meta.url), "utf8")}`))[1]);
   } catch (error) {
     return { ok: false, error: error.message };
   }
 }
-async function sleepSakura({ findPair, force }) {
+async function putAway({ findPair, full, force }) {
   const { amt, waitUntilAsleep, reasonToStayAwake } = await power();
   const isUp = answers(findPair);
   const finish = (result) => {
@@ -178,13 +188,17 @@ async function sleepSakura({ findPair, force }) {
     const room = spawnSync("mirage", ["build", "room"], { encoding: "utf8", timeout: 15_000 });
     const roomJobs = Number(/"jobs":(\d+)/u.exec(room.stdout || "")?.[1] || 0);
     // This job runs after every earlier one, so none can be left behind it.
-    const idle = /idle=\[([^\]]*)\]/u.exec(sakuraPs(readFileSync(new URL("../windows/sakura-idle.ps1", import.meta.url))))?.[1];
+    // In the dark nobody has touched it since agents turned it on; the sign-in would look like use.
+    const idle = await isDark() ? "nobody" : /idle=\[([^\]]*)\]/u.exec(sakuraPs(readFileSync(new URL("../windows/sakura-idle.ps1", import.meta.url))))?.[1];
     const reason = reasonToStayAwake({ roomJobs, idle });
-    if (reason) return finish({ ok: false, awake: true, reason: `${reason}; --force hibernates it anyway` });
+    if (reason) return finish({ ok: false, awake: true, reason: `${reason}; --force does it anyway` });
   }
+  // Without a delay Windows does not force programs shut, so one with unsaved work can stop a shutdown.
   // Started outside the job, a few seconds later, so that the job can report first.
-  sakuraPs("$r = Invoke-CimMethod Win32_Process Create -Arguments @{CommandLine='cmd.exe /c ping -n 7 127.0.0.1 >nul & shutdown /h'}; if ($r.ReturnValue) { throw 'not started' }");
-  return finish(await waitUntilAsleep({ isUp, amt }));
+  sakuraPs("$r = Invoke-CimMethod Win32_Process Create -Arguments @{CommandLine='cmd.exe /c ping -n 5 127.0.0.1 >nul & shutdown " + (full ? "/s /t 0" : "/h") + "'}; if ($r.ReturnValue) { throw 'not started' }");
+  const result = await waitUntilAsleep({ isUp, amt });
+  if (result.ok) await fs.rm(darkMarker, { force: true });
+  return finish(result);
 }
 function recoverySummary(storage) {
   if (!storage) return null;

@@ -9,6 +9,7 @@
 // display is kept on. b"OFF" (HINOKI is shutting down or going to sleep)
 // switches the display off at once. If AWAKE just stops (crash, power cut), it goes off
 // after the grace unless Sakura had input meanwhile. Any input turns it back on.
+// b"DARK" comes instead of AWAKE while agents turned Sakura on and nobody has used it (see dark.rs).
 // b"VOL" packets keep this PC's volume and HINOKI's at one level (see volume.rs).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #[cfg(not(windows))]
@@ -17,6 +18,9 @@ fn main() {}
 #[cfg(windows)]
 #[path = "../volume.rs"]
 mod volume;
+#[cfg(windows)]
+#[path = "../dark.rs"]
+mod dark;
 
 /// The default output's volume: the level the Windows slider shows.
 #[cfg(windows)]
@@ -97,6 +101,22 @@ fn main() {
     let want: Arc<Mutex<Option<(std::net::SocketAddr, Instant)>>> = Arc::new(Mutex::new(None));
     let awake: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
     let bye = Arc::new(AtomicBool::new(false));
+    // Who sends DARK, and what it means now.
+    let dark: Arc<Mutex<(Option<std::net::SocketAddr>, dark::Dark)>> = Arc::default();
+    {
+        let (dark, sock) = (dark.clone(), sock.clone());
+        std::thread::spawn(move || loop {
+            {
+                let mut d = dark.lock().unwrap();
+                match d.1.step(Instant::now(), Duration::from_millis(idle_ms() as u64)) {
+                    dark::Do::DisplayOff => display_off(),
+                    dark::Do::SayUsed => if let Some(to) = d.0 { let _ = sock.send_to(dark::USED, to); },
+                    dark::Do::Nothing => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        });
+    }
     {
         let awake = awake.clone();
         let bye = bye.clone();
@@ -151,7 +171,15 @@ fn main() {
                 // Windows reports an ICMP "port unreachable" from an earlier send here; keep serving.
                 let Ok((n, from)) = sock.recv_from(&mut p) else { std::thread::sleep(Duration::from_millis(5)); continue };
                 if &p[..n] == b"WANT" { *want.lock().unwrap() = Some((from, Instant::now())); continue; }
-                if &p[..n] == b"AWAKE" { *awake.lock().unwrap() = Some(Instant::now()); continue; }
+                if &p[..n] == dark::DARK {
+                    // Released first: a held display request would keep it on.
+                    *awake.lock().unwrap() = None;
+                    let mut d = dark.lock().unwrap();
+                    d.0 = Some(from);
+                    d.1.packet(Instant::now());
+                    continue;
+                }
+                if &p[..n] == b"AWAKE" { dark.lock().unwrap().1.end(); *awake.lock().unwrap() = Some(Instant::now()); continue; }
                 if let Some(l) = volume::decode(&p[..n]) { *level.lock().unwrap() = Some((from, l)); continue; }
                 // Sent three times in case one is lost; only the first finds AWAKE set.
                 if &p[..n] == b"OFF" { if awake.lock().unwrap().take().is_some() { bye.store(true, Ordering::SeqCst); } continue; }

@@ -242,8 +242,12 @@ mod link {
     }
 }
 
+#[path = "../dark.rs"]
+mod dark;
+
 /// Sakura's display follows this PC: AWAKE every second keeps it on, OFF switches it
-/// off as soon as logind announces a shutdown or sleep. Own socket, so audio timing is untouched.
+/// off as soon as logind announces a shutdown or sleep. While agents turned Sakura on and nobody has used it,
+/// DARK takes the place of AWAKE. Own socket, so audio timing is untouched.
 #[cfg(target_os = "linux")]
 mod power {
     use futures_util::StreamExt;
@@ -259,12 +263,30 @@ mod power {
 
     pub fn run(dest: &str) {
         let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") else { return };
+        let _ = sock.set_nonblocking(true);
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
         loop {
             if let Err(e) = rt.block_on(follow(&sock, dest)) { eprintln!("workwire-audio: logind: {e}"); }
-            let _ = sock.send_to(b"AWAKE", dest);
+            beat(&sock, dest);
             std::thread::sleep(Duration::from_secs(2));
         }
+    }
+
+    /// One second of the link: what Sakura's display should do, and whether someone began to use Sakura.
+    fn beat(sock: &std::net::UdpSocket, dest: &str) {
+        let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        let marker = home.join(".local/state/workwire/sakura-dark");
+        let mut used = false;
+        let mut p = [0u8; 16];
+        while let Ok(n) = sock.recv(&mut p) { used |= &p[..n] == super::dark::USED; }
+        if used && std::fs::remove_file(&marker).is_ok() {
+            eprintln!("workwire-audio: someone uses Sakura; its display is on again");
+            // Its power button shuts it down again, instead of only lighting the display.
+            let mut c = std::process::Command::new(home.join(".local/bin/hk-pair"));
+            c.arg("ps").arg(home.join("WorkWire/windows/sakura-power.ps1")).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
+            if let Ok(mut c) = c.spawn() { std::thread::spawn(move || c.wait()); }
+        }
+        let _ = sock.send_to(if marker.exists() { super::dark::DARK } else { b"AWAKE" }, dest);
     }
 
     async fn follow(sock: &std::net::UdpSocket, dest: &str) -> zbus::Result<()> {
@@ -276,7 +298,7 @@ mod power {
         let mut leaving = false;
         loop {
             let start = tokio::select! {
-                _ = tick.tick() => { if !leaving { let _ = sock.send_to(b"AWAKE", dest); } continue }
+                _ = tick.tick() => { if !leaving { beat(sock, dest); } continue }
                 Some(s) = shutdown.next() => s.args()?.start,
                 Some(s) = sleep.next() => s.args()?.start,
                 else => return Ok(()),

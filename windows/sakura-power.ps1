@@ -4,25 +4,28 @@
 $ErrorActionPreference = 'Stop'
 $repaired = @(); $failed = @()
 
-# 1. Power button and Start menu button hibernate; a remote wake does not fall asleep again after two minutes.
+# 1. Off is a full shutdown, from the power button and the Start menu: Intel AMT turns it on again. A remote wake does not fall asleep again after two minutes.
 $sleepAfterRemoteWake = '7bc4a2f9-d8fc-4469-b07b-33eb785aaca0'
-$wanted = @(@('SUB_BUTTONS', 'PBUTTONACTION', 2), @('SUB_BUTTONS', 'UIBUTTON_ACTION', 1), @('SUB_SLEEP', $sleepAfterRemoteWake, 0))
+# Woken by agents ($dark, set by hk-pair wake) the screen is off, and whoever presses the button wants to turn the PC on:
+# then it lights the display (4) instead of shutting down (3).
+$button = if ($dark) { 4 } else { 3 }
+$wanted = @(@('SUB_BUTTONS', 'PBUTTONACTION', $button), @('SUB_BUTTONS', 'UIBUTTON_ACTION', 2), @('SUB_SLEEP', $sleepAfterRemoteWake, 0))
 $schemes = powercfg /l | Select-String '([0-9a-f]{8}-[0-9a-f-]{27})' | ForEach-Object { $_.Matches[0].Value }
 foreach ($scheme in $schemes) {
   foreach ($w in $wanted) {
     $now = (powercfg /qh $scheme $w[0] $w[1] | Select-String '(AC|DC) Power Setting Index: 0x([0-9a-f]+)').Matches | ForEach-Object { [Convert]::ToInt32($_.Groups[2].Value, 16) }
     if (@($now | Where-Object { $_ -ne $w[2] }).Count) {
       powercfg /setacvalueindex $scheme $w[0] $w[1] $w[2]; powercfg /setdcvalueindex $scheme $w[0] $w[1] $w[2]
-      $repaired += "$($w[1]) in $scheme"
+      if ($w[1] -ne 'PBUTTONACTION') { $repaired += "$($w[1]) in $scheme" }
     }
   }
 }
 powercfg /setactive SCHEME_CURRENT
 
-# 2. The Start menu offers Hibernate and not Shut down; a forced shutdown is a true one, not "fast startup".
+# 2. The Start menu offers Shut down and Hibernate; a shutdown is a true one, not "fast startup".
 $machine = 'HKLM:\SOFTWARE\Microsoft'
 $values = @(
-  @("$machine\PolicyManager\default\Start\HideShutDown", 'value', 1),
+  @("$machine\PolicyManager\default\Start\HideShutDown", 'value', 0),
   @("$machine\Windows\CurrentVersion\Explorer\FlyoutMenuSettings", 'ShowHibernateOption', 1),
   @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer', 'ShowHibernateOption', 1),
   @('HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power', 'HiberbootEnabled', 0))

@@ -96,9 +96,13 @@ test("without AMT the packets still wake it; when nothing works the result says 
 
 test("a machine already up is left alone, and one that is starting gets no second signal", async () => {
   const up = machine({ state: "on", boot: 0 });
-  assert.equal((await wakeMachine({ ...up })).already, true);
+  const marks = [];
+  const mark = (name) => async () => { marks.push(name); };
+  assert.equal((await wakeMachine({ ...up, beforeSignal: mark("up") })).already, true);
   const starting = machine({ state: "on" });
-  assert.equal((await wakeMachine({ ...starting })).ok, true);
+  assert.equal((await wakeMachine({ ...starting, beforeSignal: mark("starting") })).ok, true);
+  await wakeMachine({ ...machine({ state: "off" }), beforeSignal: mark("off") });
+  assert.deepEqual(marks, ["off"], "only a machine that agents turn on stays dark");
   assert.deepEqual([up.sent, starting.sent], [{ packets: 0, amt: 0 }, { packets: 0, amt: 0 }]);
 });
 

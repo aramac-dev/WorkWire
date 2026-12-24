@@ -18,6 +18,7 @@ It works like Synergy or a KVM switch.
   whichever PC has the speaker. HINOKI holds the level: both sides exchange `VOL` packets (`src/volume.rs`) on UDP 4871, and HINOKI
   repeats its level every second. Only the PC with the speaker applies it to the sound: HINOKI captures Sakura's sound before Sakura's
   volume, and the `sakura_speakers` sink has `monitor.channel-volumes = false`. Boost above 100 % on HINOKI shows as 100 % on Sakura.
+- Turned on by agents, Sakura keeps its display off until someone uses it: HINOKI sends `DARK` instead of `AWAKE` while `~/.local/state/workwire/sakura-dark` exists, and Sakura answers `USED` after any input (`src/dark.rs`).
 - Sakura's display follows HINOKI. `workwire-audio` sends `AWAKE` every second, and `workwire-audio-agent` holds a Windows display request while they arrive. When logind announces a shutdown or sleep, HINOKI sends `OFF` and Sakura's display goes off at once. If HINOKI just disappears (crash, power cut), it goes off after 10 s unless Sakura is in use. Input turns it back on, and the normal timeout (15 min) then applies. Only the display goes off, Sakura keeps running. To check, run `powercfg /requests` on Sakura.
 - HINOKI sends newly copied text to Sakura when you switch. Sakura sends text back when you copy there while connected. Line endings are converted, and text is capped at 8 MB.
   On HINOKI this uses Xwayland's X11 CLIPBOARD selection (x11rb + XFixes). Mutter bridges it to Wayland apps both ways,

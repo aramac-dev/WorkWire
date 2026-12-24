@@ -32,9 +32,8 @@ prove Sakura is down.
 
 ## Non-negotiable power rule
 
-Put Sakura away with `hk-pair sleep` (hibernation) and turn it on with
-`hk-pair wake`, which works from hibernation, sleep and full off. Hibernation is
-preferred because it keeps open work and the build room. A wake attempt is
+Put Sakura away with `hk-pair off` (full shutdown) and turn it on with
+`hk-pair wake`, which works from full off, hibernation and sleep. A wake attempt is
 successful only when the stable recovery agent checks in again. How it works:
 "Power" in `docs/AGENT-OPERATIONS.md`.
 

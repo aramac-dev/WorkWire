@@ -45,9 +45,10 @@ problems this way yourself; never hand them back to the owner.
 
 ## Sakura off is still ours (owner, 2026-12-24)
 
-`hk-pair wake` turns Sakura on from hibernation, sleep or full shutdown and waits until it answers; `hk-pair exec`, `ps`
-and `hash` do it by themselves. `hk-pair sleep` hibernates it when nobody is using it: whoever woke it only for a task
-does that at the end. Its power button and Start menu hibernate. How and why: "Power" in `docs/AGENT-OPERATIONS.md`.
+`hk-pair wake` turns Sakura on from full shutdown, hibernation or sleep and waits until it answers; `hk-pair exec`, `ps`
+and `hash` do it by themselves. Turned on by agents it works with its display off, as if it were off, until someone uses its
+mouse or keyboard. Leave it on for the next agent. `hk-pair off` shuts it down when nobody is using it. A shutdown is the
+normal way off for people too. How and why: "Power" in `docs/AGENT-OPERATIONS.md`.
 
 ## Links: keyboard, mouse, clipboard, audio and volume (owner, 2026-12-21)
 

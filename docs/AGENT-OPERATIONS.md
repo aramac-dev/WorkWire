@@ -79,10 +79,18 @@ not reconciled: read it again before any retry.
 one JSON line: the state it was in, what turned it on, the seconds it took and
 the state of its power settings. `hk-pair exec`, `ps` and `hash` wake it by
 themselves; so does `mirage build room start`. `status`, `doctor` and plain
-`cargo` never do. `hk-pair sleep` hibernates it, unless the build room is
-compiling or someone used it in the last 10 minutes (`--force` skips that).
+`cargo` never do. `hk-pair off` shuts it down, unless the build room is
+compiling or someone used it in the last 10 minutes (`--force` skips that);
+`hk-pair sleep` does the same by hibernating, when open programs must come back.
 The idle time comes from `windows/sakura-idle.ps1`, never from `quser`, which is wrong for the console.
-Whoever woke it only for a task puts it back with `hk-pair sleep`.
+
+**In the dark** (owner, 2026-12-24): turned on by agents, Sakura works with its
+display off, as if it were off, and stays on for the next agent. `hk-pair wake`
+makes `~/.local/state/workwire/sakura-dark`; while it exists HINOKI's audio link
+sends `DARK` instead of `AWAKE` (`links/src/dark.rs`). The first key or mouse
+movement on Sakura lights the display and removes the file. Meanwhile its power
+button lights the display instead of shutting down. The start-up picture itself
+is seen for some seconds: no program runs yet.
 
 There are two ways on. Measured on 2026-12-24:
 
@@ -99,7 +107,7 @@ There are two ways on. Measured on 2026-12-24:
   `lib/recovery/ww-recovery-amt.mjs`.
 - **Settings** live in `windows/sakura-power.ps1`, which checks and repairs them
   and which every `hk-pair wake` runs: the power button and the Start menu
-  hibernate, "Shut down" is not offered, fast startup is off (Windows does not
+  shut down, Hibernate is offered too, fast startup is off (Windows does not
   arm the network card for it), a remote wake does not fall asleep again after
   two minutes, and in the BIOS `wakeonlan=enable`, `acpower=on` (power returns
   after an outage: it starts) and `deepsleepctrl=disable`.
@@ -217,7 +225,7 @@ an agent is emitting events without weakening durable corruption detection.
   machine state. Never print them, put them in argv, commit them, or reproduce
   them in documentation.
 - Sakura can be off and still be ours: `hk-pair wake` turns it on from any state,
-  `hk-pair sleep` hibernates it. See "Power: wake and sleep Sakura".
+  `hk-pair off` shuts it down. See "Power: wake and sleep Sakura".
 - Only HINOKI may be powered off at fleet completion, and only after the remote
   commit is verified and every proof below is green.
 
@@ -546,7 +554,7 @@ branch to its configured upstream, and verify the remote commit ID equals local
 `HEAD`.
 
 Then and only then schedule HINOKI's shutdown with a short delay so the final
-result can be emitted. Put Sakura away with `hk-pair sleep`, not with a shutdown. If any gate is not
+result can be emitted. Put Sakura away with `hk-pair off`. If any gate is not
 green, do not power off either machine.
 
 ## Recovery rules
