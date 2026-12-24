@@ -81,12 +81,14 @@ the state of its power settings. `hk-pair exec`, `ps` and `hash` wake it by
 themselves; so does `mirage build room start`. `status`, `doctor` and plain
 `cargo` never do. `hk-pair sleep` hibernates it, unless the build room is
 compiling or someone used it in the last 10 minutes (`--force` skips that).
+The idle time comes from `windows/sakura-idle.ps1`, never from `quser`, which is wrong for the console.
 Whoever woke it only for a task puts it back with `hk-pair sleep`.
 
 There are two ways on. Measured on 2026-12-24:
 
 | Sakura is | LAN packet | Intel AMT | Until the agent answers |
 |---|---|---|---|
+| Asleep (S3) | yes, 7 s | not measured | about 10 s |
 | Hibernated (S4) | yes, 9 s | yes, 8 s | about 85 s |
 | Shut down (S5) | no, the firmware ignores it | yes | about 55 s |
 
