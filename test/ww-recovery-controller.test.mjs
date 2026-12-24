@@ -287,6 +287,49 @@ test("recovery controller reconciles an interrupted result after it already mark
   }, { staleAfterMs: 15_000, offlineAfterMs: 30_000 });
 });
 
+test("a job whose offer died with the link frees the lane when the agent replays an older result", async () => {
+  await withController(async (controller, info) => {
+    const agentId = "wwra_hibernated";
+    const client = createRecoveryClient({ url: `http://127.0.0.1:${info.port}` });
+    const agent = await connectAgent(info, agentId);
+    const caseRecord = await client.createCase({ targetAgentId: agentId, goal: "Hibernate between two jobs" });
+    const createJob = (label) => client.createJob({
+      caseId: caseRecord.id,
+      targetAgentId: agentId,
+      steps: [{ id: `step_${label}`, action: "command.exec", params: { argv: ["true"] } }],
+    });
+    const older = await createJob("older");
+    await agent.next((message) => message.type === "controller.job.offer" && message.job?.id === older.id);
+    agent.socket.send(JSON.stringify({ type: "agent.job.accept", jobId: older.id }));
+    await waitForRunning(controller, older.id);
+    const result = { jobId: older.id, agentSeq: 3, result: { ok: true, exitCode: 0 } };
+    agent.socket.send(JSON.stringify({ type: "agent.job.result", ...result }));
+    await agent.next((message) => message.type === "controller.result.ack" && message.jobId === older.id);
+    // Sakura, 2026-12-24: the acknowledgement above and this offer never
+    // reached the agent, and every later job waited behind the lost one.
+    const lost = await createJob("lost");
+    await agent.next((message) => message.type === "controller.job.offer" && message.job?.id === lost.id);
+    agent.socket.close();
+    const deadline = Date.now() + 10_000;
+    while (controller.getStore().getJob(lost.id).state !== "interrupted") {
+      if (Date.now() >= deadline) assert.fail("The lost job was never marked interrupted.");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const waiting = await createJob("waiting");
+
+    const awake = await connectAgent(info, agentId);
+    assert.equal(awake.welcome.resumableJob.id, lost.id);
+    awake.socket.send(JSON.stringify({ type: "agent.resume", jobId: older.id, events: [], result, throughAgentSeq: 3, active: null, unavailableJobId: "" }));
+    const offer = await awake.next((message) => message.type === "controller.job.offer");
+    assert.equal(offer.job.id, waiting.id);
+    const settled = await client.getJob(lost.id);
+    assert.equal(settled.job.state, "failed");
+    assert.equal(settled.job.result.resumeUnavailable, true);
+    assert.equal((await client.getJob(older.id)).job.state, "succeeded");
+    awake.socket.close();
+  }, { staleAfterMs: 1_000, offlineAfterMs: 2_000 });
+});
+
 test("recovery controller requests and persists inventory", async () => {
   await withController(async (controller, info) => {
     const client = createRecoveryClient({ url: `http://127.0.0.1:${info.port}` });
