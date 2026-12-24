@@ -7,6 +7,9 @@
 > [windows/WINDOWS.md](./WINDOWS.md) for current state. Never copy a credential
 > from this archive into a command or report.
 
+> **Since 2026-12-24** Sakura also wakes from full off, through Intel AMT: `hk-pair wake`.
+> Point 5 below stays true for the LAN packet alone.
+
 > ## ✅ RESOLVED 2026-07-19 — read this before the rest
 >
 > The mission below is COMPLETE. Outcome and hard-won lessons:

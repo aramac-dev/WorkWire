@@ -43,6 +43,12 @@ ContentDeliveryManager). Per-user changes need a job in the user's session: a sc
 with principal `SAKURA\Sakura`, LogonType Interactive, removed afterwards. Fix Sakura desktop
 problems this way yourself; never hand them back to the owner.
 
+## Sakura off is still ours (owner, 2026-12-24)
+
+`hk-pair wake` turns Sakura on from hibernation, sleep or full shutdown and waits until it answers; `hk-pair exec`, `ps`
+and `hash` do it by themselves. `hk-pair sleep` hibernates it when nobody is using it: whoever woke it only for a task
+does that at the end. Its power button and Start menu hibernate. How and why: "Power" in `docs/AGENT-OPERATIONS.md`.
+
 ## Links: keyboard, mouse, clipboard, audio and volume (owner, 2026-12-21)
 
 Everything HINOKI and Sakura share belongs to WorkWire; a new kind of link goes here, never into a separate project. Source

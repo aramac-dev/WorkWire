@@ -3,6 +3,7 @@
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const [command = "status", ...args] = process.argv.slice(2);
@@ -11,8 +12,11 @@ hk-pair doctor                  full release and identity checks
 hk-pair hash PATH ...           1–128 Sakura WorkWire-relative paths in order, no job
 hk-pair exec PROGRAM [ARG ...]  one Sakura SYSTEM job, argv preserved
 hk-pair ps [FILE]               PowerShell from file or stdin, one SYSTEM job
+hk-pair wake [--via wol|amt]    turn Sakura on from hibernation, sleep or full off
+hk-pair sleep [--force]         hibernate Sakura, unless someone is using it
 hk-pair links [install|restart] keyboard, mouse, clipboard, audio and volume links
 hk-pair prune [--apply]         recovery retention plan (dry run) or apply it now
+ps, exec and hash wake Sakura by themselves when it is off; status and doctor never do.
 Use Portal/ for shared files. Jobs use the controller queue and a 120s timeout.
 Allow up to 120s for controller requests on ps and exec under load.
 Batch related observations in one ps invocation. No retries of mutations.
@@ -24,13 +28,17 @@ const peerId = "RQn5hi_GTBHwvC6bQmmTYg";
 const systemId = "wwra_xCR5XgqeHAd2RkAzsp81bWPo";
 const rootId = "wwra_AQwelJu3cxhVk0h1GXvmbaCf";
 const mac = "18:03:73:2e:3f:42";
+// Intel AMT has its own address on the wire; its password is in the login keyring.
+const amtHost = "192.168.8.113";
 
 async function main() {
   if (["--help", "-h", "help"].includes(command)) return console.log(help);
   if (command === "links") return (await import("../lib/ww-links.mjs")).runLinks(args);
-  if (!["status", "doctor", "exec", "ps", "hash", "prune"].includes(command)
+  if (!["status", "doctor", "exec", "ps", "hash", "prune", "wake", "sleep"].includes(command)
     || (command === "ps" && args.length > 1) || (command === "exec" && !args.length)
     || (command === "prune" && args.some((arg) => !["--apply", "--dry-run"].includes(arg)))
+    || (command === "wake" && args.length && !(args.length === 2 && args[0] === "--via" && ["wol", "amt"].includes(args[1])))
+    || (command === "sleep" && args.some((arg) => arg !== "--force"))
     || (command === "hash" && (!args.length || args.length > 128))) throw new Error(help);
   for (const key of Object.keys(process.env)) if (key.startsWith("WW_")) delete process.env[key];
   Object.assign(process.env, {
@@ -58,10 +66,25 @@ async function main() {
     console.log(JSON.stringify({ ...report, storage: recoverySummary(storage) }));
     return;
   }
-  const agents = await controller.listAgents({ online: true });
-  const system = agents.find(a => a.agentId === systemId && a.connected);
-  const local = agents.find(a => a.agentId === rootId && a.connected);
-  const verified = Boolean(system?.addresses?.some(a => a.mac?.toLowerCase() === mac && a.address === system.remoteAddress));
+  const findPair = async () => {
+    const agents = await controller.listAgents({ online: true });
+    const system = agents.find(a => a.agentId === systemId && a.connected);
+    const local = agents.find(a => a.agentId === rootId && a.connected);
+    return { system, local, verified: Boolean(system?.addresses?.some(a => a.mac?.toLowerCase() === mac && a.address === system.remoteAddress)) };
+  };
+  let { system, local, verified } = await findPair();
+  if (command === "sleep") return sleepSakura({ findPair, force: args.includes("--force") });
+  if (command === "wake" || (!verified && ["exec", "ps", "hash"].includes(command))) {
+    const result = await wakeSakura({ findPair, via: args[0] === "--via" && command === "wake" ? args[1] : "auto" });
+    if (command === "wake") {
+      // The firmware has lost its wake setting by itself before, so each wake checks the settings.
+      if (result.ok) result.settings = powerSettings();
+      console.log(JSON.stringify(result));
+      if (!result.ok) process.exitCode = 1;
+      return;
+    }
+    ({ system, local, verified } = await findPair());
+  }
   if (command === "exec" || command === "ps") {
     if (!verified) throw new Error("No online Sakura agent with matching LAN identity.");
     if (command === "ps" && args.length && args[0].startsWith("--")) throw new Error(help);
@@ -105,6 +128,63 @@ async function main() {
     backupError: backup ? Boolean(backup.last_error) : null,
     recovery: recoverySummary(storage) }));
   if (!ok) process.exitCode = 1;
+}
+async function power() {
+  const [{ createAmtClient }, { sendWakeOnLan }, lib] = await Promise.all([
+    import("../lib/recovery/ww-recovery-amt.mjs"), import("../lib/recovery/ww-recovery-wol.mjs"), import("../lib/ww-power.mjs"),
+  ]);
+  const amt = createAmtClient({ host: amtHost, getPassword: () => {
+    const found = spawnSync("secret-tool", ["lookup", "service", "workwire-amt", "account", "admin"], { encoding: "utf8", timeout: 5000 });
+    if (found.status !== 0 || !found.stdout) throw new Error("The AMT password is not in the login keyring.");
+    return found.stdout.replace(/\n$/u, "");
+  } });
+  return { ...lib, amt, sendPacket: () => sendWakeOnLan({ mac, includeFallback: true }) };
+}
+// The controller keeps a machine listed as online for 30 s after it goes away.
+function answers(findPair) {
+  return async () => {
+    const { system, verified } = await findPair().catch(() => ({}));
+    return Boolean(verified && Date.now() - Date.parse(system.lastHeartbeatAt || system.lastSeenAt || 0) < 8000);
+  };
+}
+async function wakeSakura({ findPair, via }) {
+  const { wakeMachine, amt, sendPacket } = await power();
+  return wakeMachine({ isUp: answers(findPair), amt, sendPacket, via, log: (line) => console.error(`hk-pair: ${line}`) });
+}
+function sakuraPs(script) {
+  const run = spawnSync(process.execPath, [process.argv[1], "ps"], { input: script, encoding: "utf8", timeout: 170_000 });
+  if (run.status !== 0) throw new Error(`Sakura did not run the request: ${(run.stderr || run.stdout).trim().slice(-300)}`);
+  return run.stdout;
+}
+function powerSettings() {
+  try {
+    return JSON.parse(/power=(\{.*\})/u.exec(sakuraPs(readFileSync(new URL("../windows/sakura-power.ps1", import.meta.url))))[1]);
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+}
+async function sleepSakura({ findPair, force }) {
+  const { amt, waitUntilAsleep, reasonToStayAwake, parseIdleMinutes } = await power();
+  const isUp = answers(findPair);
+  const finish = (result) => {
+    console.log(JSON.stringify(result));
+    if (!result.ok) process.exitCode = 1;
+  };
+  if (!(await isUp())) {
+    const state = await amt.getPowerState().catch(() => null);
+    return finish({ ok: state !== "on", already: state !== "on", state });
+  }
+  if (!force) {
+    const room = spawnSync("mirage", ["build", "room"], { encoding: "utf8", timeout: 15_000 });
+    const roomJobs = Number(/"jobs":(\d+)/u.exec(room.stdout || "")?.[1] || 0);
+    // This job runs after every earlier one, so none can be left behind it.
+    const idle = /idle=\[([^\]]*)\]/u.exec(sakuraPs("$l = quser 2>$null | Select-String ' Active '; if ($l) { $f = ($l[0].Line -split '\\s{2,}'); 'idle=[' + $f[-2] + ']' }"))?.[1];
+    const reason = reasonToStayAwake({ roomJobs, idleMinutes: parseIdleMinutes(idle) });
+    if (reason) return finish({ ok: false, awake: true, reason: `${reason}; --force hibernates it anyway` });
+  }
+  // Started outside the job, a few seconds later, so that the job can report first.
+  sakuraPs("$r = Invoke-CimMethod Win32_Process Create -Arguments @{CommandLine='cmd.exe /c ping -n 7 127.0.0.1 >nul & shutdown /h'}; if ($r.ReturnValue) { throw 'not started' }");
+  return finish(await waitUntilAsleep({ isUp, amt }));
 }
 function recoverySummary(storage) {
   if (!storage) return null;

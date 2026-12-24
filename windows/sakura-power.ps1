@@ -1,0 +1,49 @@
+# Sakura's power settings: check each one, repair what differs, print one JSON line.
+# Run as SYSTEM: hk-pair ps ~/WorkWire/windows/sakura-power.ps1 (hk-pair wake does it by itself).
+# Why: "off" must always be a state HINOKI can wake. See docs/AGENT-OPERATIONS.md, "Power".
+$ErrorActionPreference = 'Stop'
+$repaired = @(); $failed = @()
+
+# 1. Power button and Start menu button hibernate; a remote wake does not fall asleep again after two minutes.
+$sleepAfterRemoteWake = '7bc4a2f9-d8fc-4469-b07b-33eb785aaca0'
+$wanted = @(@('SUB_BUTTONS', 'PBUTTONACTION', 2), @('SUB_BUTTONS', 'UIBUTTON_ACTION', 1), @('SUB_SLEEP', $sleepAfterRemoteWake, 0))
+$schemes = powercfg /l | Select-String '([0-9a-f]{8}-[0-9a-f-]{27})' | ForEach-Object { $_.Matches[0].Value }
+foreach ($scheme in $schemes) {
+  foreach ($w in $wanted) {
+    $now = (powercfg /qh $scheme $w[0] $w[1] | Select-String '(AC|DC) Power Setting Index: 0x([0-9a-f]+)').Matches | ForEach-Object { [Convert]::ToInt32($_.Groups[2].Value, 16) }
+    if (@($now | Where-Object { $_ -ne $w[2] }).Count) {
+      powercfg /setacvalueindex $scheme $w[0] $w[1] $w[2]; powercfg /setdcvalueindex $scheme $w[0] $w[1] $w[2]
+      $repaired += "$($w[1]) in $scheme"
+    }
+  }
+}
+powercfg /setactive SCHEME_CURRENT
+
+# 2. The Start menu offers Hibernate and not Shut down; a forced shutdown is a true one, not "fast startup".
+$machine = 'HKLM:\SOFTWARE\Microsoft'
+$values = @(
+  @("$machine\PolicyManager\default\Start\HideShutDown", 'value', 1),
+  @("$machine\Windows\CurrentVersion\Explorer\FlyoutMenuSettings", 'ShowHibernateOption', 1),
+  @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer', 'ShowHibernateOption', 1),
+  @('HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power', 'HiberbootEnabled', 0))
+foreach ($v in $values) {
+  if (-not (Test-Path $v[0])) { New-Item $v[0] -Force | Out-Null }
+  if ((Get-ItemProperty $v[0]).($v[1]) -ne $v[2]) { Set-ItemProperty $v[0] $v[1] $v[2] -Type DWord; $repaired += $v[1] }
+}
+
+# 3. Firmware, through Dell Command | Configure 3.3 (4.x cannot read this BIOS). It lost wakeonlan by itself once.
+$cctk = 'C:\Program Files (x86)\Dell\Command Configure\X86_64\cctk.exe'
+if (Test-Path $cctk) {
+  Set-Location (Split-Path $cctk)
+  foreach ($b in @(@('wakeonlan', 'enable'), @('acpower', 'on'), @('deepsleepctrl', 'disable'))) {
+    if ("$(& $cctk "--$($b[0])")".Trim() -ne "$($b[0])=$($b[1])") {
+      if ("$(& $cctk "--$($b[0])=$($b[1])")".Trim() -eq "$($b[0])=$($b[1])") { $repaired += "BIOS $($b[0])" } else { $failed += "BIOS $($b[0])" }
+    }
+  }
+} else { $failed += 'Dell Command | Configure 3.3 is not installed' }
+
+# 4. The network card may wake the machine.
+if (-not (powercfg /devicequery wake_armed | Select-String '82579LM')) {
+  powercfg /deviceenablewake 'Intel(R) 82579LM Gigabit Network Connection'; $repaired += 'network card wake'
+}
+'power=' + (@{ ok = -not $failed.Count; repaired = @($repaired); failed = @($failed) } | ConvertTo-Json -Compress)

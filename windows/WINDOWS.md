@@ -32,11 +32,11 @@ prove Sakura is down.
 
 ## Non-negotiable power rule
 
-The Dell OptiPlex 990 firmware/NIC combination wakes over LAN from S4 hibernate,
-not S5. Never issue `shutdown /s`, `Stop-Computer`, or recovery
-`power.poweroff` with an explicit shutdown method. Use `shutdown /h` or leave
-Windows running. A wake attempt is successful only when the stable recovery
-agent checks in again.
+Put Sakura away with `hk-pair sleep` (hibernation) and turn it on with
+`hk-pair wake`, which works from hibernation, sleep and full off. Hibernation is
+preferred because it keeps open work and the build room. A wake attempt is
+successful only when the stable recovery agent checks in again. How it works:
+"Power" in `docs/AGENT-OPERATIONS.md`.
 
 ## Autonomous repair path
 
@@ -51,9 +51,9 @@ never stop the active recovery task from an updater child inside that same task.
 The file service's companion watchdog is the independent repair path if the
 recovery task is stopped.
 
-If the Windows recovery agent is offline, first use Wake-on-LAN and wait for its
-stable ID. If S4 wake is physically unavailable, software cannot create standby
-power; record that exact physical condition without replacing stable state or
+If the Windows recovery agent is offline, first use `hk-pair wake`, which waits for
+its stable ID. If neither the LAN packet nor AMT is answered, software cannot
+create standby power; record that exact physical condition without replacing stable state or
 weakening validation.
 
 ## Acceptance
@@ -72,7 +72,7 @@ Sakura is converged only when all of these are simultaneously true:
 - Sakura drives HINOKI's root agent and observes `id -u` equal to `0`;
 - bidirectional file, mirror, conflict, artifact, session, tunnel, fleet, and
   autonomy proofs pass from disposable fixtures;
-- Sakura remains running or hibernated, never S5-powered-off.
+- Sakura is running or hibernated.
 
 No secret belongs in this document. Protected local state is the only credential
 source.

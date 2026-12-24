@@ -73,6 +73,47 @@ until its agent reconnects and the controller reconciles it, so the command
 returns the real result and the job runs once. Exit 5 still means the job was
 not reconciled: read it again before any retry.
 
+## Power: wake and sleep Sakura
+
+`hk-pair wake` turns Sakura on and returns when its SYSTEM agent answers, with
+one JSON line: the state it was in, what turned it on, the seconds it took and
+the state of its power settings. `hk-pair exec`, `ps` and `hash` wake it by
+themselves; so does `mirage build room start`. `status`, `doctor` and plain
+`cargo` never do. `hk-pair sleep` hibernates it, unless the build room is
+compiling or someone used it in the last 10 minutes (`--force` skips that).
+Whoever woke it only for a task puts it back with `hk-pair sleep`.
+
+There are two ways on. Measured on 2026-12-24:
+
+| Sakura is | LAN packet | Intel AMT | Until the agent answers |
+|---|---|---|---|
+| Hibernated (S4) | yes, 9 s | yes, 8 s | about 85 s |
+| Shut down (S5) | no, the firmware ignores it | yes | about 55 s |
+
+- **AMT** is the processor's management engine. It has its own address,
+  `192.168.8.113:16992`, answers on standby power and also tells the real power
+  state. Firmware 7.1.91 build 3272, client control mode. User `admin`; password
+  in the login keyring, attributes `service workwire-amt account admin`. Client:
+  `lib/recovery/ww-recovery-amt.mjs`.
+- **Settings** live in `windows/sakura-power.ps1`, which checks and repairs them
+  and which every `hk-pair wake` runs: the power button and the Start menu
+  hibernate, "Shut down" is not offered, fast startup is off (Windows does not
+  arm the network card for it), a remote wake does not fall asleep again after
+  two minutes, and in the BIOS `wakeonlan=enable`, `acpower=on` (power returns
+  after an outage: it starts) and `deepsleepctrl=disable`.
+- **BIOS from Windows**: Dell Command | Configure 3.3 (`cctk.exe`). Versions 4 and
+  later cannot read this 2011 firmware. A changed setting works after the next
+  full start. On 2026-12-24 `wakeonlan` was found disabled although it had been
+  set in July: that alone had stopped every LAN wake.
+- **If AMT must be set up again** (BIOS reset, battery): the ME driver is
+  `heci.inf` 11.0.5.1189 from the Microsoft catalog; `MeshCmd64.exe` from the
+  MeshAgent releases does the rest, with the password in an `--actionfile`, never
+  in argv: action `amtccm`, then `amtnetwork --static --ip 192.168.8.113 --subnet
+  255.255.255.0 --ipsync 0`. This wire has no DHCP.
+- **If nothing wakes it**: it has no mains power, or its cable is out. A dark
+  port light with the PC off means no standby power: unplug it, hold the power
+  button 10 s, plug it in. With `acpower=on` it then starts by itself.
+
 ### Recovery storage retention
 
 `hk-pair status` reports the recovery store under `recovery`: size, live case
@@ -173,8 +214,8 @@ an agent is emitting events without weakening durable corruption detection.
 - Pairing and recovery secrets live only in mode-restricted files or protected
   machine state. Never print them, put them in argv, commit them, or reproduce
   them in documentation.
-- Sakura's OptiPlex firmware wakes from S4 hibernate, not S5 shutdown. Never
-  power Sakura off. Leave it running or use `shutdown /h`.
+- Sakura can be off and still be ours: `hk-pair wake` turns it on from any state,
+  `hk-pair sleep` hibernates it. See "Power: wake and sleep Sakura".
 - Only HINOKI may be powered off at fleet completion, and only after the remote
   commit is verified and every proof below is green.
 
@@ -503,7 +544,7 @@ branch to its configured upstream, and verify the remote commit ID equals local
 `HEAD`.
 
 Then and only then schedule HINOKI's shutdown with a short delay so the final
-result can be emitted. Never send S5 shutdown to Sakura. If any gate is not
+result can be emitted. Put Sakura away with `hk-pair sleep`, not with a shutdown. If any gate is not
 green, do not power off either machine.
 
 ## Recovery rules
