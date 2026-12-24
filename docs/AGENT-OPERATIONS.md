@@ -91,6 +91,8 @@ sends `DARK` instead of `AWAKE` (`links/src/dark.rs`). The first key or mouse
 movement on Sakura lights the display and removes the file. Meanwhile its power
 button lights the display instead of shutting down. The start-up picture itself
 is seen for some seconds: no program runs yet.
+`hk-pair dark` puts it back in the dark later. The settings check prints what the
+display really does (`display`).
 
 There are two ways on. Measured on 2026-12-24:
 

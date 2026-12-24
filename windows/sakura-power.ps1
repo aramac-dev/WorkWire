@@ -49,4 +49,23 @@ if (Test-Path $cctk) {
 if (-not (powercfg /devicequery wake_armed | Select-String '82579LM')) {
   powercfg /deviceenablewake 'Intel(R) 82579LM Gigabit Network Connection'; $repaired += 'network card wake'
 }
-'power=' + (@{ ok = -not $failed.Count; repaired = @($repaired); failed = @($failed) } | ConvertTo-Json -Compress)
+# 5. What the display does now, as Windows tells every program that asks (0 off, 1 on, 2 dimmed).
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Threading;
+public static class Display {
+  delegate uint Callback(IntPtr context, uint type, IntPtr setting);
+  [StructLayout(LayoutKind.Sequential)] struct Subscribe { public Callback callback; public IntPtr context; }
+  [DllImport("powrprof.dll")] static extern uint PowerSettingRegisterNotification(ref Guid setting, uint flags, ref Subscribe to, out IntPtr handle);
+  [DllImport("powrprof.dll")] static extern uint PowerSettingUnregisterNotification(IntPtr handle);
+  public static string State() {
+    int state = -1; var told = new ManualResetEvent(false); IntPtr handle;
+    // POWERBROADCAST_SETTING: a GUID, the length, then the value.
+    var to = new Subscribe { callback = (c, t, p) => { state = Marshal.ReadInt32(p, 20); told.Set(); return 0; } };
+    var id = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
+    if (PowerSettingRegisterNotification(ref id, 2, ref to, out handle) != 0) return "unknown";
+    told.WaitOne(3000); PowerSettingUnregisterNotification(handle); GC.KeepAlive(to);
+    return state == 0 ? "off" : state == 1 ? "on" : state == 2 ? "dimmed" : "unknown";
+  }
+}
+'@
+'power=' + (@{ display = [Display]::State(); ok = -not $failed.Count; repaired = @($repaired); failed = @($failed) } | ConvertTo-Json -Compress)

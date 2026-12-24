@@ -13,6 +13,7 @@ hk-pair hash PATH ...           1–128 Sakura WorkWire-relative paths in order,
 hk-pair exec PROGRAM [ARG ...]  one Sakura SYSTEM job, argv preserved
 hk-pair ps [FILE]               PowerShell from file or stdin, one SYSTEM job
 hk-pair wake [--via wol|amt]    turn Sakura on from full off, hibernation or sleep; screen stays off
+hk-pair dark                    Sakura's screen off until someone uses its mouse or keyboard
 hk-pair off [--force]           shut Sakura down, unless someone is using it
 hk-pair sleep [--force]         the same, but hibernate: open programs come back
 hk-pair links [install|restart] keyboard, mouse, clipboard, audio and volume links
@@ -35,11 +36,11 @@ const amtHost = "192.168.8.113";
 async function main() {
   if (["--help", "-h", "help"].includes(command)) return console.log(help);
   if (command === "links") return (await import("../lib/ww-links.mjs")).runLinks(args);
-  if (!["status", "doctor", "exec", "ps", "hash", "prune", "wake", "sleep", "off"].includes(command)
+  if (!["status", "doctor", "exec", "ps", "hash", "prune", "wake", "sleep", "off", "dark"].includes(command)
     || (command === "ps" && args.length > 1) || (command === "exec" && !args.length)
     || (command === "prune" && args.some((arg) => !["--apply", "--dry-run"].includes(arg)))
     || (command === "wake" && args.length && !(args.length === 2 && args[0] === "--via" && ["wol", "amt"].includes(args[1])))
-    || (["sleep", "off"].includes(command) && args.some((arg) => arg !== "--force"))
+    || (command === "dark" && args.length) || (["sleep", "off"].includes(command) && args.some((arg) => arg !== "--force"))
     || (command === "hash" && (!args.length || args.length > 128))) throw new Error(help);
   for (const key of Object.keys(process.env)) if (key.startsWith("WW_")) delete process.env[key];
   Object.assign(process.env, {
@@ -75,11 +76,18 @@ async function main() {
   };
   let { system, local, verified } = await findPair();
   if (command === "sleep" || command === "off") return putAway({ findPair, full: command === "off", force: args.includes("--force") });
+  if (command === "dark") {
+    if (!verified) throw new Error("Sakura is not on.");
+    await goDark();
+    console.log(JSON.stringify(powerSettings(true)));
+    return;
+  }
   if (command === "wake" || (!verified && ["exec", "ps", "hash"].includes(command))) {
     const result = await wakeSakura({ findPair, via: args[0] === "--via" && command === "wake" ? args[1] : "auto" });
+    // The firmware has lost its wake setting by itself before, so each wake checks the settings.
+    // In the dark they also make the power button light the display instead of shutting down.
+    if (result.ok && (command === "wake" || !result.already)) result.settings = powerSettings(await isDark());
     if (command === "wake") {
-      // The firmware has lost its wake setting by itself before, so each wake checks the settings.
-      if (result.ok) result.settings = powerSettings(await isDark());
       console.log(JSON.stringify(result));
       if (!result.ok) process.exitCode = 1;
       return;
@@ -143,6 +151,10 @@ async function power() {
 }
 // While this file exists, HINOKI's audio link keeps Sakura's display off; it removes the file when someone uses Sakura.
 const darkMarker = path.join(os.homedir(), ".local/state/workwire/sakura-dark");
+async function goDark() {
+  await fs.mkdir(path.dirname(darkMarker), { recursive: true });
+  await fs.writeFile(darkMarker, "");
+}
 const isDark = () => fs.access(darkMarker).then(() => true, () => false);
 // The controller keeps a machine listed as online for 30 s after it goes away.
 function answers(findPair) {
@@ -153,11 +165,7 @@ function answers(findPair) {
 }
 async function wakeSakura({ findPair, via }) {
   const { wakeMachine, amt, sendPacket } = await power();
-  const beforeSignal = async () => {
-    await fs.mkdir(path.dirname(darkMarker), { recursive: true });
-    await fs.writeFile(darkMarker, "");
-  };
-  const result = await wakeMachine({ isUp: answers(findPair), amt, sendPacket, via, beforeSignal, log: (line) => console.error(`hk-pair: ${line}`) });
+  const result = await wakeMachine({ isUp: answers(findPair), amt, sendPacket, via, beforeSignal: goDark, log: (line) => console.error(`hk-pair: ${line}`) });
   if (!result.ok) await fs.rm(darkMarker, { force: true });
   return { ...result, dark: await isDark() };
 }
